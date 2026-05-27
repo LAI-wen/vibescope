@@ -7,11 +7,14 @@ const app = express();
 const PORT = 3333;
 const QUEUE_DIR = path.join(os.homedir(), ".vibescope", "queue");
 
-app.use((_req, res, next) => {
-  res.setHeader("Access-Control-Allow-Origin", "http://localhost:5173");
+app.use((req, res, next) => {
+  const origin = req.headers.origin ?? "";
+  if (/^http:\/\/localhost:\d+$/.test(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+  }
   res.setHeader("Access-Control-Allow-Methods", "GET, DELETE, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-  if (_req.method === "OPTIONS") {
+  if (req.method === "OPTIONS") {
     res.status(204).end();
     return;
   }
