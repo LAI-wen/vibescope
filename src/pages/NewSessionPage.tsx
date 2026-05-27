@@ -39,16 +39,20 @@ export function NewSessionPage() {
       ? (await import("../lib/openRouterAnalyzer")).analyzeSession
       : mockAnalyzeSession;
 
-    const result = await analyze(data);
-    const done: Session = {
-      ...session,
-      summary: result.summary,
-      changedFiles: result.changedFiles,
-      risks: result.risks,
-      nextSteps: result.nextSteps,
-      status: "done",
-    };
-    await putSession(done);
+    try {
+      const result = await analyze(data);
+      const done: Session = {
+        ...session,
+        summary: result.summary,
+        changedFiles: result.changedFiles,
+        risks: result.risks,
+        nextSteps: result.nextSteps,
+        status: "done",
+      };
+      await putSession(done);
+    } catch {
+      await putSession({ ...session, status: "error" });
+    }
   }
 
   return (

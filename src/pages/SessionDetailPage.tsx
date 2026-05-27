@@ -21,11 +21,16 @@ export function SessionDetailPage() {
   useEffect(() => {
     if (!selectedSessionId) return;
     setSession(null);
+    let misses = 0;
     const poll = setInterval(async () => {
       const s = await getSession(selectedSessionId);
       if (s) {
+        misses = 0;
         setSession(s);
         if (s.status !== "analyzing") clearInterval(poll);
+      } else {
+        misses++;
+        if (misses > 10) clearInterval(poll);
       }
     }, 800);
     return () => clearInterval(poll);
