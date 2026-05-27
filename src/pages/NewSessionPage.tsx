@@ -2,7 +2,7 @@ import { nanoid } from "nanoid";
 import { SessionInputForm } from "../components/session/SessionInputForm";
 import { mockAnalyzeSession } from "../lib/mockAnalyzer";
 import { useSessionStore } from "../store/useSessionStore";
-import type { Session } from "../types/session";
+import type { Session } from "../types/index";
 
 export function NewSessionPage() {
   const { addSession, setSessionResult, setCurrentView, setSelectedSessionId } =

@@ -1,7 +1,7 @@
 import { FilePlus2, FilePen, FileX2, Files } from "lucide-react";
 import { Card } from "../ui/Card";
 import { Badge } from "../ui/Badge";
-import type { ChangedFile } from "../../types/session";
+import type { ChangedFile } from "../../types/index";
 
 const changeIcon = {
   created: <FilePlus2 size={13} className="text-emerald-400 shrink-0" />,

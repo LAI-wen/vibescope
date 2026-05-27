@@ -1,7 +1,7 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { CheckSquare2, Square, ListChecks } from "lucide-react";
 import { Card } from "../ui/Card";
-import type { NextStep } from "../../types/session";
+import type { NextStep } from "../../types/index";
 
 type NextStepsCardProps = {
   steps: NextStep[];

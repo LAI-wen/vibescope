@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { Session, AppView, AnalysisResult } from "../types/session";
+import type { Session, AppView, AnalysisResult } from "../types/index";
 
 type SessionStore = {
   sessions: Session[];

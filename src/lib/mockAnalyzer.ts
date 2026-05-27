@@ -1,4 +1,4 @@
-import type { AnalysisResult } from "../types/session";
+import type { AnalysisResult } from "../types/index";
 
 export async function mockAnalyzeSession(_data: {
   prompt: string;

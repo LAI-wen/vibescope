@@ -1,5 +1,5 @@
 import { cn } from "../../lib/cn";
-import type { RiskLevel } from "../../types/session";
+import type { RiskLevel } from "../../types/index";
 
 type BadgeProps = {
   level: RiskLevel;

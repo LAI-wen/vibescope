@@ -1,0 +1,82 @@
+export type RiskLevel = "low" | "medium" | "high";
+export type SessionStatus = "analyzing" | "done" | "error";
+export type FeatureStatus = "todo" | "in_progress" | "shipped";
+export type ErrorStatus = "open" | "fixed" | "ignored";
+
+export type Project = {
+  id: string;
+  name: string;
+  repoUrl?: string;
+  defaultBranch: string;
+  claudeMdPath?: string;
+  createdAt: string;
+};
+
+export type Feature = {
+  id: string;
+  projectId: string;
+  name: string;
+  status: FeatureStatus;
+  createdAt: string;
+};
+
+export type ChangedFile = {
+  path: string;
+  changeType: "created" | "modified" | "deleted";
+  riskLevel: RiskLevel;
+};
+
+export type RiskItem = {
+  title: string;
+  severity: RiskLevel;
+  reason: string;
+};
+
+export type NextStep = {
+  id: string;
+  text: string;
+  done: boolean;
+};
+
+export type AnalysisResult = {
+  summary: string;
+  changedFiles: ChangedFile[];
+  risks: RiskItem[];
+  nextSteps: NextStep[];
+};
+
+export type Session = {
+  id: string;
+  projectId: string;
+  featureId?: string;
+  title: string;
+  commitHash?: string;
+  commitMessage?: string;
+  prompt?: string;
+  aiResponse?: string;
+  summary: string;
+  changedFiles: ChangedFile[];
+  risks: RiskItem[];
+  nextSteps: NextStep[];
+  status: SessionStatus;
+  createdAt: string;
+};
+
+export type ErrorItem = {
+  id: string;
+  projectId: string;
+  raw: string;
+  translation?: string;
+  suggestion?: string;
+  relatedFiles?: string[];
+  status: ErrorStatus;
+  createdAt: string;
+  fixedAt?: string;
+};
+
+export type AppView =
+  | "session-detail"
+  | "new-session"
+  | "feature-board"
+  | "error-radar"
+  | "settings";

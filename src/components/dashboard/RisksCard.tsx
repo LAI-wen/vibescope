@@ -1,7 +1,7 @@
 import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { Card } from "../ui/Card";
 import { Badge } from "../ui/Badge";
-import type { RiskItem } from "../../types/session";
+import type { RiskItem } from "../../types/index";
 
 type RisksCardProps = {
   risks: RiskItem[];

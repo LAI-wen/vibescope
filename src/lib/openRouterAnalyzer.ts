@@ -1,4 +1,4 @@
-import type { AnalysisResult } from "../types/session";
+import type { AnalysisResult } from "../types/index";
 
 const SYSTEM_PROMPT = `You are a vibe coding session analyzer. Given a user's prompt, AI response, and git diff, output a JSON object with this exact shape:
 

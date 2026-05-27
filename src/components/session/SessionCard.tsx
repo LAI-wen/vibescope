@@ -1,7 +1,7 @@
 import { motion } from "framer-motion";
 import { Loader2, CheckCircle2, AlertCircle, Clock4 } from "lucide-react";
 import { cn } from "../../lib/cn";
-import type { Session } from "../../types/session";
+import type { Session } from "../../types/index";
 
 type SessionCardProps = {
   session: Session;
