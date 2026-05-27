@@ -47,8 +47,8 @@ export function FeatureBoardPage() {
     const feature = features.find((f) => f.id === featureId);
     if (!feature || feature.status === status) return;
     const updated = { ...feature, status };
-    await putFeature(updated);
     setFeatures((fs) => fs.map((f) => (f.id === featureId ? updated : f)));
+    await putFeature(updated);
   }
 
   if (!activeProjectId) {
