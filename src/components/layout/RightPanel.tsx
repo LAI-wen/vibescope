@@ -10,10 +10,20 @@ export function RightPanel() {
 
   useEffect(() => {
     if (!selectedSessionId) { setSession(null); return; }
-    getSession(selectedSessionId).then(s => setSession(s ?? null));
-  }, [selectedSessionId]);
+    let cancelled = false;
+    const refresh = () => getSession(selectedSessionId).then((s) => {
+      if (!cancelled) setSession(s ?? null);
+    });
+    refresh();
+    const interval = setInterval(refresh, 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [selectedSessionId, currentView]);
 
   if (currentView === "session-detail" && session) {
+    if (session.status === "pending") return <PendingPanel session={session} />;
     if (session.status === "analyzing") return <AnalyzingPanel />;
     if (session.status === "error")     return <ErrorPanel />;
     return <NextStepsPanel session={session} />;
@@ -34,6 +44,22 @@ function AnalyzingPanel() {
       <div className="rp-body" style={{ padding: "16px 14px" }}>
         <div style={{ fontSize: 12.5, color: "var(--text-dim)", lineHeight: 1.55 }}>
           Next steps will appear here once analysis is complete.
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function PendingPanel({ session }: { session: Session }) {
+  return (
+    <aside className="rightpanel">
+      <div className="rp-h">
+        <Icons.Sparkle size={13}/>
+        <span style={{ marginLeft: 8 }}>Pending fill</span>
+      </div>
+      <div className="rp-body" style={{ padding: "16px 14px" }}>
+        <div style={{ fontSize: 12.5, color: "var(--text-dim)", lineHeight: 1.55 }}>
+          {session.analysisNote ?? "Claude was out of quota when this commit landed. Use Fill now in the main panel when quota returns."}
         </div>
       </div>
     </aside>

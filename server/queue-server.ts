@@ -2,7 +2,7 @@ import express from "express";
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { exec } from "child_process";
+import { exec, spawn } from "child_process";
 
 const app = express();
 const PORT = 3333;
@@ -74,6 +74,81 @@ app.get("/api/queue", (_req, res) => {
 const PROJECTS_DIR = path.join(os.homedir(), ".vibescope", "projects");
 const HOOK_SRC = path.join(import.meta.dirname ?? __dirname, "../hooks/post-commit.sh");
 
+type AnalysisResult = {
+  featureId: string | null;
+  featureGuess?: string | null;
+  summary: string;
+  changedFiles: Array<{ path: string; changeType: "created" | "modified" | "deleted"; riskLevel: "low" | "medium" | "high" }>;
+  risks: Array<{ title: string; severity: "low" | "medium" | "high"; reason: string }>;
+  nextSteps: Array<{ text: string }>;
+};
+
+function readFeatureList(): string {
+  const featureFile = path.join(PROJECTS_DIR, "current-features.json");
+  return fs.existsSync(featureFile) ? fs.readFileSync(featureFile, "utf-8") : "[]";
+}
+
+function buildAnalysisPrompt(featureList: string, commitMessage: string, diff: string): string {
+  return `You are analysing a git commit for a dev-tracking app.
+
+Feature list (JSON array of {id, name}): ${featureList}
+Commit message: ${commitMessage}
+Diff:
+${diff}
+
+Task:
+1. Write a 2-3 sentence summary of what changed and why.
+2. List every changed file with its changeType and riskLevel.
+3. List any risks.
+4. List concrete next steps.
+5. Feature assignment: if the commit clearly belongs to one of the features above, set featureId to that feature's id. If it probably belongs to one but you are not fully confident, set featureId to null and featureGuess to that feature's name. If no match, both null.
+
+Output ONLY valid JSON (no markdown fences):
+{"featureId":null,"featureGuess":null,"summary":"string","changedFiles":[{"path":"string","changeType":"created|modified|deleted","riskLevel":"low|medium|high"}],"risks":[{"title":"string","severity":"low|medium|high","reason":"string"}],"nextSteps":[{"text":"string"}]}`;
+}
+
+function parseAnalysis(raw: string): AnalysisResult | null {
+  const match = raw.match(/\{.*\}/s);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[0]) as AnalysisResult;
+  } catch {
+    return null;
+  }
+}
+
+function runCommand(command: string, args: string[], input?: string): Promise<{ stdout: string; stderr: string; code: number }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk.toString(); });
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString(); });
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ stdout, stderr, code: code ?? 0 }));
+    if (input !== undefined) child.stdin.end(input);
+    else child.stdin.end();
+  });
+}
+
+async function runClaudeAnalysis(prompt: string): Promise<AnalysisResult> {
+  const result = await runCommand("claude", ["--print"], prompt);
+  if (result.code !== 0) {
+    throw new Error(result.stderr.trim() || `claude exited with code ${result.code}`);
+  }
+  const parsed = parseAnalysis(result.stdout);
+  if (!parsed) throw new Error("failed to parse claude analysis");
+  return parsed;
+}
+
+async function runGitShow(projectDir: string, commitHash: string): Promise<string> {
+  const result = await runCommand("git", ["-C", projectDir, "show", "--stat", "--patch", "--format=medium", commitHash]);
+  if (result.code !== 0) {
+    throw new Error(result.stderr.trim() || `git show failed for ${commitHash}`);
+  }
+  return result.stdout;
+}
+
 // POST /api/install-hook: copies post-commit.sh into the given repo's .git/hooks/
 app.post("/api/install-hook", express.json(), (req, res) => {
   const repoPath = req.body?.repoPath as string | undefined;
@@ -96,6 +171,30 @@ app.post("/api/features", express.json(), (req, res) => {
     JSON.stringify(features.map((f: { id: string; name: string }) => ({ id: f.id, name: f.name }))),
   );
   res.json({ ok: true });
+});
+
+app.post("/api/reanalyze-session", express.json(), async (req, res) => {
+  const { projectDir, commitHash, commitMessage } = req.body as {
+    projectDir?: string;
+    commitHash?: string;
+    commitMessage?: string;
+  };
+  if (!projectDir || !commitHash || !commitMessage) {
+    res.status(400).json({ error: "projectDir, commitHash and commitMessage required" });
+    return;
+  }
+  if (!fs.existsSync(projectDir)) {
+    res.status(400).json({ error: "projectDir does not exist" });
+    return;
+  }
+
+  try {
+    const diff = await runGitShow(projectDir, commitHash);
+    const analysis = await runClaudeAnalysis(buildAnalysisPrompt(readFeatureList(), commitMessage, diff));
+    res.json({ ok: true, analysis });
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : "reanalyze failed" });
+  }
 });
 
 type NotifyOsBody = {

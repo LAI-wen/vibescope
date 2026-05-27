@@ -16,7 +16,9 @@ type QueueItem = {
     commitHash: string;
     commitMessage: string;
     projectDir: string;
-    analysis: {
+    status?: "pending" | "done";
+    analysisNote?: string;
+    analysis?: {
       featureId: string | null;
       featureGuess?: string | null;
       summary: string;
@@ -50,24 +52,28 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
 
   for (const { file, data } of items) {
     try {
+      const isPending = data.status === "pending" || !data.analysis;
+      const analysis = data.analysis;
       const session: Session = {
         id: data.commitHash,
         projectId: activeProjectId,
-        featureId: data.analysis.featureId ?? undefined,
-        featureGuess: data.analysis.featureGuess ?? undefined,
+        projectDir: data.projectDir,
+        featureId: analysis?.featureId ?? undefined,
+        featureGuess: analysis?.featureGuess ?? undefined,
         title: data.commitMessage.split("\n")[0].slice(0, 60),
         commitHash: data.commitHash,
         commitMessage: data.commitMessage,
-        summary: data.analysis.summary,
-        changedFiles: data.analysis.changedFiles,
-        risks: data.analysis.risks,
-        nextSteps: data.analysis.nextSteps.map((s) => ({
+        summary: analysis?.summary ?? "",
+        changedFiles: analysis?.changedFiles ?? [],
+        risks: analysis?.risks ?? [],
+        nextSteps: analysis?.nextSteps.map((s) => ({
           id: nanoid(),
           text: s.text,
           done: false,
-        })),
-        status: "done",
+        })) ?? [],
+        status: isPending ? "pending" : "done",
         createdAt: data.createdAt,
+        analysisNote: data.analysisNote,
       };
       await putSession(session);
       newSessions.push(session);
@@ -85,9 +91,11 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
   // Send macOS notification for each new session
   for (const s of newSessions) {
     const highRisks = s.risks.filter((r) => r.severity === "high").length;
-    const body = highRisks > 0
-      ? `${highRisks} high-risk file${highRisks > 1 ? "s" : ""} changed — tap to review`
-      : s.summary.slice(0, 80);
+    const body = s.status === "pending"
+      ? s.analysisNote ?? "Analysis pending until Claude quota returns"
+      : highRisks > 0
+        ? `${highRisks} high-risk file${highRisks > 1 ? "s" : ""} changed — tap to review`
+        : s.summary.slice(0, 80);
     fetch("http://localhost:3333/api/notify-os", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

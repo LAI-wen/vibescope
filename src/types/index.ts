@@ -1,5 +1,5 @@
 export type RiskLevel = "low" | "medium" | "high";
-export type SessionStatus = "analyzing" | "done" | "error";
+export type SessionStatus = "pending" | "analyzing" | "done" | "error";
 export type FeatureStatus = "todo" | "in_progress" | "shipped";
 export type ErrorStatus = "open" | "fixed" | "ignored";
 
@@ -48,6 +48,7 @@ export type AnalysisResult = {
 export type Session = {
   id: string;
   projectId: string;
+  projectDir?: string;
   featureId?: string;
   featureGuess?: string;
   title: string;
@@ -61,6 +62,7 @@ export type Session = {
   nextSteps: NextStep[];
   status: SessionStatus;
   createdAt: string;
+  analysisNote?: string;
 };
 
 export type ErrorItem = {

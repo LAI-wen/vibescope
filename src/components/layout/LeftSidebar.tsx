@@ -350,6 +350,11 @@ export function LeftSidebar() {
                 {s.status === "analyzing" && (
                   <span className="sb-card-status-text">Analyzing…</span>
                 )}
+                {s.status === "pending" && (
+                  <span className="sb-card-status-text" style={{ color: "var(--amber)" }}>
+                    Pending fill
+                  </span>
+                )}
                 {s.status === "error" && (
                   <span
                     className="sb-card-status-text"

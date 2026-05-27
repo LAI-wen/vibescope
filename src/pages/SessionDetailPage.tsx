@@ -21,6 +21,7 @@ export function SessionDetailPage() {
   const [allSessions, setAllSessions] = useState<Session[]>([]);
   const [features, setFeatures] = useState<Feature[]>([]);
   const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
+  const [filling, setFilling] = useState(false);
 
   useEffect(() => {
     getAllProjects().then(setProjects);
@@ -28,7 +29,7 @@ export function SessionDetailPage() {
 
   const projectName = projects.find(p => p.id === activeProjectId)?.name ?? "your project";
 
-  // Load session (poll while analyzing)
+  // Load session (poll while analyzing or pending)
   useEffect(() => {
     if (!selectedSessionId) {
       setSession(null);
@@ -41,7 +42,7 @@ export function SessionDetailPage() {
       if (s) {
         misses = 0;
         setSession(s);
-        if (s.status !== "analyzing") clearInterval(poll);
+        if (s.status !== "analyzing" && s.status !== "pending") clearInterval(poll);
       } else {
         misses++;
         if (misses > 10) clearInterval(poll);
@@ -78,6 +79,62 @@ export function SessionDetailPage() {
 
   if (!session || session.status === "analyzing") {
     return <AnalyzingState />;
+  }
+
+  if (session.status === "pending") {
+    return (
+      <PendingState
+        session={session}
+        filling={filling}
+        onFill={async () => {
+          if (filling || !session.projectDir) return;
+          setFilling(true);
+          const pending = { ...session, status: "analyzing" as const };
+          setSession(pending);
+          await putSession(pending);
+          try {
+            const res = await fetch("http://localhost:3333/api/reanalyze-session", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                projectDir: session.projectDir,
+                commitHash: session.commitHash,
+                commitMessage: session.commitMessage,
+              }),
+            });
+            const json = await res.json();
+            if (!res.ok || !json.ok) throw new Error(json.error ?? "reanalysis failed");
+            const updated: Session = {
+              ...session,
+              featureId: json.analysis.featureId ?? undefined,
+              featureGuess: json.analysis.featureGuess ?? undefined,
+              summary: json.analysis.summary,
+              changedFiles: json.analysis.changedFiles,
+              risks: json.analysis.risks,
+              nextSteps: json.analysis.nextSteps.map((s: { text: string }) => ({
+                id: crypto.randomUUID(),
+                text: s.text,
+                done: false,
+              })),
+              status: "done",
+              analysisNote: undefined,
+            };
+            setSession(updated);
+            await putSession(updated);
+          } catch (error) {
+            const restored: Session = {
+              ...session,
+              status: "pending",
+              analysisNote: error instanceof Error ? error.message : "Could not reanalyze right now.",
+            };
+            setSession(restored);
+            await putSession(restored);
+          } finally {
+            setFilling(false);
+          }
+        }}
+      />
+    );
   }
 
   const idx = allSessions.findIndex((s) => s.id === session.id);
@@ -142,6 +199,54 @@ function FirstRunMain({ projectName }: { projectName: string }) {
           <Icons.Lightbulb size={12} stroke="var(--text-mute)"/>
           <span>Tip: VibeScope only triggers on accepted changes. Just chatting with Claude won't show up here.</span>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function PendingState({
+  session,
+  filling,
+  onFill,
+}: {
+  session: Session;
+  filling: boolean;
+  onFill: () => void | Promise<void>;
+}) {
+  return (
+    <div className="page" style={{ display: "grid", placeItems: "center" }}>
+      <div className="firstrun-main">
+        <div className="firstrun-orb">
+          <Icons.Sparkle size={26} stroke="var(--amber)"/>
+        </div>
+        <h1 className="firstrun-h">Analysis pending.</h1>
+        <p className="firstrun-d">
+          Claude was out of quota when this commit landed. The session is saved,
+          and you can fill it in once quota resets.
+        </p>
+        <div className="firstrun-checklist">
+          <div className="firstrun-step">
+            <Icons.Check size={11} stroke="var(--green)" sw={2.6}/>
+            <span>Commit captured</span>
+            <span style={{ marginLeft: "auto", fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--text-faint)" }}>
+              {session.commitHash?.slice(0, 7) ?? "—"}
+            </span>
+          </div>
+          <div className="firstrun-step firstrun-step-waiting">
+            <span className="sb-firstrun-pulse" style={{ display: "inline-block" }}></span>
+            <span>{session.analysisNote ?? "Waiting for Claude quota to return…"}</span>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 18 }}>
+          <button className="btn" data-variant="primary" onClick={onFill} disabled={filling || !session.projectDir}>
+            {filling ? "Filling…" : "Fill now"}
+          </button>
+        </div>
+        {!session.projectDir && (
+          <div style={{ marginTop: 8, color: "var(--text-mute)", fontSize: 11 }}>
+            This session is missing repo path metadata, so it cannot be filled automatically.
+          </div>
+        )}
       </div>
     </div>
   );
