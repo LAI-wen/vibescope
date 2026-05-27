@@ -21,8 +21,8 @@ VIBESCOPE_END
     exit 0
 fi
 
-# Strip markdown code fences and extract the JSON object
-ANALYSIS=$(echo "$RAW_ANALYSIS" | python3 -c "
+# Try to strip markdown code fences and extract the JSON object
+PARSED=$(echo "$RAW_ANALYSIS" | python3 - <<'PY'
 import sys, re, json
 text = sys.stdin.read().strip()
 m = re.search(r'\{.*\}', text, re.DOTALL)
@@ -30,11 +30,24 @@ if m:
     try:
         obj = json.loads(m.group(0))
         print(json.dumps(obj), end='')
-    except Exception as e:
-        sys.exit(1)
-else:
-    sys.exit(1)
-") || exit 0
+    except Exception:
+        pass
+PY
+)
+
+if [ -z "$PARSED" ]; then
+  # Couldn't parse analysis (e.g. Claude error or non-JSON reply). Write a pending entry with a short note.
+  mkdir -p ~/.vibescope/queue
+  ESCAPED_MSG=$(echo "$COMMIT_MSG" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read().strip()))")
+  ESCAPED_NOTE=$(printf '%s' "$RAW_ANALYSIS" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read().strip()[:1000]))")
+  cat > ~/.vibescope/queue/${COMMIT_HASH}.json << VIBESCOPE_END
+{"commitHash":"$COMMIT_HASH","commitMessage":$ESCAPED_MSG,"projectDir":"$PROJECT_DIR","status":"pending","analysisNote":$ESCAPED_NOTE,"createdAt":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
+VIBESCOPE_END
+  curl -s -X POST http://localhost:3333/notify --max-time 2 > /dev/null 2>&1 || true
+  exit 0
+fi
+
+ANALYSIS=$PARSED
 
 mkdir -p ~/.vibescope/queue
 ESCAPED_MSG=$(echo "$COMMIT_MSG" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read().strip()))")
