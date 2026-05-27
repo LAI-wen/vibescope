@@ -1,89 +1,74 @@
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { Loader2, Calendar } from "lucide-react";
+import { Loader2, GitCommit } from "lucide-react";
 import { SummaryCard } from "../components/dashboard/SummaryCard";
 import { ChangedFilesCard } from "../components/dashboard/ChangedFilesCard";
 import { RisksCard } from "../components/dashboard/RisksCard";
-import { NextStepsCard } from "../components/dashboard/NextStepsCard";
-import { useSessionStore } from "../store/useSessionStore";
+import { useAppStore } from "../store/useAppStore";
+import { getSession } from "../lib/db";
+import type { Session } from "../types/index";
 
 const container = {
   hidden: { opacity: 0 },
-  show: {
-    opacity: 1,
-    transition: { staggerChildren: 0.09, delayChildren: 0.05 },
-  },
+  show: { opacity: 1, transition: { staggerChildren: 0.08 } },
 };
-
-const item = {
-  hidden: { opacity: 0, y: 14 },
-  show: {
-    opacity: 1,
-    y: 0,
-    transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] },
-  },
-};
+const item = { hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } };
 
 export function SessionDetailPage() {
-  const { sessions, selectedSessionId, toggleNextStep } = useSessionStore();
-  const session = sessions.find((s) => s.id === selectedSessionId);
+  const { selectedSessionId } = useAppStore();
+  const [session, setSession] = useState<Session | null>(null);
 
-  if (!session) {
-    return (
-      <div className="p-10 text-sm text-zinc-700">Session not found.</div>
-    );
+  useEffect(() => {
+    if (!selectedSessionId) return;
+    setSession(null);
+    const poll = setInterval(async () => {
+      const s = await getSession(selectedSessionId);
+      if (s) {
+        setSession(s);
+        if (s.status !== "analyzing") clearInterval(poll);
+      }
+    }, 800);
+    return () => clearInterval(poll);
+  }, [selectedSessionId]);
+
+  if (!selectedSessionId) {
+    return <div className="p-8 text-sm" style={{ color: "#71717a" }}>Select a session.</div>;
   }
 
-  if (session.status === "analyzing" || !session.result) {
+  if (!session || session.status === "analyzing") {
     return (
-      <div className="min-h-full px-10 py-12">
-        <div className="mb-8">
-          <h1
-            className="text-2xl font-bold text-zinc-100 mb-1 truncate"
-            style={{ fontFamily: "Syne, sans-serif" }}
-          >
-            {session.title}
-          </h1>
-          <p className="text-xs text-zinc-700">Analyzing session...</p>
-        </div>
-        <div className="flex items-center gap-3 text-zinc-500 text-sm mt-16">
-          <Loader2 size={18} className="animate-spin text-[#00e5cc]" />
-          <span>Running analysis</span>
-          <span className="animate-pulse text-zinc-700">—</span>
-          <span className="text-zinc-600 text-xs">this takes about 1-2 seconds</span>
-        </div>
+      <div className="p-8 flex items-center gap-3" style={{ color: "#71717a" }}>
+        <Loader2 size={20} className="animate-spin" />
+        <span>Analyzing your session...</span>
       </div>
     );
   }
 
-  const { result } = session;
-  const dateStr = new Date(session.createdAt).toLocaleString("zh-TW", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-
   return (
-    <div className="min-h-full px-10 py-12">
-      {/* Header */}
-      <div className="mb-8">
+    <div className="p-8">
+      <div className="mb-6">
         <h1
-          className="text-2xl font-bold text-zinc-100 mb-1.5 truncate"
-          style={{ fontFamily: "Syne, sans-serif" }}
+          className="text-xl font-bold truncate"
+          style={{ fontFamily: "Syne, sans-serif", color: "#e8e8e8" }}
         >
           {session.title}
         </h1>
-        <div className="flex items-center gap-1.5 text-[11px] text-zinc-700">
-          <Calendar size={10} />
-          <span style={{ fontFamily: "JetBrains Mono, monospace" }}>{dateStr}</span>
-          <span className="mx-1">·</span>
-          <span>{result.changedFiles.length} files changed</span>
-          <span className="mx-1">·</span>
-          <span>{result.risks.length} risks</span>
+        <div className="flex items-center gap-3 mt-1">
+          <span className="text-xs" style={{ color: "#71717a" }}>
+            {new Date(session.createdAt).toLocaleString("zh-TW")}
+          </span>
+          {session.commitHash && (
+            <span
+              className="flex items-center gap-1 text-xs"
+              style={{ color: "#71717a", fontFamily: "JetBrains Mono, monospace" }}
+            >
+              <GitCommit size={10} />
+              {session.commitHash.slice(0, 7)}
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Dashboard grid */}
       <motion.div
         variants={container}
         initial="hidden"
@@ -91,23 +76,13 @@ export function SessionDetailPage() {
         className="grid gap-4 lg:grid-cols-2"
       >
         <motion.div variants={item} className="lg:col-span-2">
-          <SummaryCard summary={result.summary} />
+          <SummaryCard summary={session.summary} />
         </motion.div>
-
         <motion.div variants={item}>
-          <ChangedFilesCard files={result.changedFiles} />
+          <ChangedFilesCard files={session.changedFiles} />
         </motion.div>
-
         <motion.div variants={item}>
-          <RisksCard risks={result.risks} />
-        </motion.div>
-
-        <motion.div variants={item} className="lg:col-span-2">
-          <NextStepsCard
-            steps={result.nextSteps}
-            sessionId={session.id}
-            onToggle={toggleNextStep}
-          />
+          <RisksCard risks={session.risks} />
         </motion.div>
       </motion.div>
     </div>
