@@ -22,7 +22,7 @@ export function LeftSidebar() {
   useEffect(() => {
     getAllProjects().then((ps) => {
       setProjects(ps);
-      if (ps.length > 0 && !activeProjectId) {
+      if (ps.length > 0 && !useAppStore.getState().activeProjectId) {
         setActiveProjectId(ps[0].id);
       }
     });

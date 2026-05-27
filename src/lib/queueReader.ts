@@ -36,29 +36,37 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
   }
   if (items.length === 0) return 0;
 
+  let processed = 0;
   for (const { file, data } of items) {
-    const session: Session = {
-      id: data.commitHash,
-      projectId: activeProjectId,
-      featureId: data.analysis.featureId ?? undefined,
-      title: data.commitMessage.split("\n")[0].slice(0, 60),
-      commitHash: data.commitHash,
-      commitMessage: data.commitMessage,
-      summary: data.analysis.summary,
-      changedFiles: data.analysis.changedFiles,
-      risks: data.analysis.risks,
-      nextSteps: data.analysis.nextSteps.map((s) => ({
-        id: nanoid(),
-        text: s.text,
-        done: false,
-      })),
-      status: "done",
-      createdAt: data.createdAt,
-    };
-    await putSession(session);
+    try {
+      const session: Session = {
+        id: data.commitHash,
+        projectId: activeProjectId,
+        featureId: data.analysis.featureId ?? undefined,
+        title: data.commitMessage.split("\n")[0].slice(0, 60),
+        commitHash: data.commitHash,
+        commitMessage: data.commitMessage,
+        summary: data.analysis.summary,
+        changedFiles: data.analysis.changedFiles,
+        risks: data.analysis.risks,
+        nextSteps: data.analysis.nextSteps.map((s) => ({
+          id: nanoid(),
+          text: s.text,
+          done: false,
+        })),
+        status: "done",
+        createdAt: data.createdAt,
+      };
+      await putSession(session);
+      processed++;
+    } catch {
+      // skip malformed item
+    }
     await fetch(`http://localhost:3333/api/queue/${encodeURIComponent(file)}`, {
       method: "DELETE",
+    }).catch(() => {
+      // best-effort DELETE — item will be re-processed next cycle (idempotent via commitHash ID)
     });
   }
-  return items.length;
+  return processed;
 }
