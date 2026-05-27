@@ -3,18 +3,18 @@ import { cn } from "../../lib/cn";
 type CardProps = {
   children: React.ReactNode;
   className?: string;
-  glow?: boolean;
+  style?: React.CSSProperties;
 };
 
-export function Card({ children, className, glow }: CardProps) {
+export function Card({ children, className, style }: CardProps) {
   return (
     <div
-      className={cn(
-        "relative rounded-2xl border bg-white/[0.03] p-5 backdrop-blur-sm transition-all duration-300",
-        "border-white/[0.07]",
-        glow && "shadow-[0_0_30px_-10px_rgba(0,229,204,0.15)] border-[#00e5cc]/20",
-        className
-      )}
+      className={cn("rounded-2xl p-5", className)}
+      style={{
+        background: "rgba(255,255,255,0.03)",
+        border: "1px solid rgba(255,255,255,0.07)",
+        ...style,
+      }}
     >
       {children}
     </div>

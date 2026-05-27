@@ -7,19 +7,19 @@ type SummaryCardProps = {
 
 export function SummaryCard({ summary }: SummaryCardProps) {
   return (
-    <Card glow>
-      <div className="flex items-center gap-2 mb-4">
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#00e5cc]/10 border border-[#00e5cc]/20">
-          <Sparkles size={13} className="text-[#00e5cc]" />
-        </div>
+    <Card style={{ boxShadow: "0 0 30px -10px rgba(0,229,204,0.15)" }}>
+      <div className="flex items-center gap-2 mb-3">
+        <Sparkles size={16} style={{ color: "#00e5cc" }} />
         <h2
-          className="text-[11px] font-bold uppercase tracking-[0.18em] text-zinc-500"
-          style={{ fontFamily: "Syne, sans-serif" }}
+          className="text-xs font-semibold uppercase tracking-widest"
+          style={{ color: "#71717a" }}
         >
-          Session Summary
+          Summary
         </h2>
       </div>
-      <p className="text-[15px] text-zinc-200 leading-relaxed">{summary}</p>
+      <p className="leading-relaxed text-sm" style={{ color: "#e8e8e8" }}>
+        {summary}
+      </p>
     </Card>
   );
 }
