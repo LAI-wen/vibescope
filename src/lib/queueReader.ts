@@ -27,12 +27,18 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
   } catch {
     return 0;
   }
-  const items: QueueItem[] = await res.json();
+  if (!res.ok) return 0;
+  let items: QueueItem[];
+  try {
+    items = await res.json();
+  } catch {
+    return 0;
+  }
   if (items.length === 0) return 0;
 
   for (const { file, data } of items) {
     const session: Session = {
-      id: nanoid(),
+      id: data.commitHash,
       projectId: activeProjectId,
       featureId: data.analysis.featureId ?? undefined,
       title: data.commitMessage.split("\n")[0].slice(0, 60),
@@ -41,8 +47,8 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
       summary: data.analysis.summary,
       changedFiles: data.analysis.changedFiles,
       risks: data.analysis.risks,
-      nextSteps: data.analysis.nextSteps.map((s, i) => ({
-        id: String(i + 1),
+      nextSteps: data.analysis.nextSteps.map((s) => ({
+        id: nanoid(),
         text: s.text,
         done: false,
       })),

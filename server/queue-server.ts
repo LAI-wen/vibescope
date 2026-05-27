@@ -9,7 +9,12 @@ const QUEUE_DIR = path.join(os.homedir(), ".vibescope", "queue");
 
 app.use((_req, res, next) => {
   res.setHeader("Access-Control-Allow-Origin", "http://localhost:5173");
-  res.setHeader("Access-Control-Allow-Methods", "GET, DELETE");
+  res.setHeader("Access-Control-Allow-Methods", "GET, DELETE, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  if (_req.method === "OPTIONS") {
+    res.status(204).end();
+    return;
+  }
   next();
 });
 
@@ -31,8 +36,12 @@ app.get("/api/queue", (_req, res) => {
 });
 
 app.delete("/api/queue/:file", (req, res) => {
-  const filePath = path.join(QUEUE_DIR, req.params.file);
-  if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+  const resolved = path.resolve(QUEUE_DIR, req.params.file);
+  if (!resolved.startsWith(QUEUE_DIR + path.sep)) {
+    res.status(400).json({ error: "invalid file" });
+    return;
+  }
+  if (fs.existsSync(resolved)) fs.unlinkSync(resolved);
   res.json({ ok: true });
 });
 
