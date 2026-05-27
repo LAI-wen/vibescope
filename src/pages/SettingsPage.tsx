@@ -6,21 +6,39 @@ import type { Project } from "../types/index";
 
 const POST_COMMIT_HOOK = `#!/bin/bash
 set -e
+
 PROJECT_DIR=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 COMMIT_HASH=$(git rev-parse HEAD)
 COMMIT_MSG=$(git log -1 --pretty=%B)
 DIFF=$(git diff HEAD~1 2>/dev/null || git show HEAD --stat)
 FEATURE_LIST=$(cat ~/.vibescope/projects/current-features.json 2>/dev/null || echo "[]")
 
-ANALYSIS=$(printf 'feature list: %s\\ncommit message: %s\\ndiff:\\n%s\\n\\nOutput ONLY valid JSON:\\n{"featureId":null,"summary":"string","changedFiles":[{"path":"string","changeType":"created|modified|deleted","riskLevel":"low|medium|high"}],"risks":[{"title":"string","severity":"low|medium|high","reason":"string"}],"nextSteps":[{"text":"string"}]}' \\
+RAW_ANALYSIS=$(printf 'You are analysing a git commit for a dev-tracking app.\\n\\nFeature list (JSON array of {id, name}): %s\\nCommit message: %s\\nDiff:\\n%s\\n\\nTask:\\n1. Write a 2-3 sentence summary of what changed and why.\\n2. List every changed file with its changeType and riskLevel.\\n3. List any risks.\\n4. List concrete next steps.\\n5. Feature assignment: if the commit clearly belongs to one of the features above, set featureId to that feature'"'"'s id. If it probably belongs to one but you are not fully confident, set featureId to null and featureGuess to that feature'"'"'s name. If no match, both null.\\n\\nOutput ONLY valid JSON (no markdown fences):\\n{"featureId":null,"featureGuess":null,"summary":"string","changedFiles":[{"path":"string","changeType":"created|modified|deleted","riskLevel":"low|medium|high"}],"risks":[{"title":"string","severity":"low|medium|high","reason":"string"}],"nextSteps":[{"text":"string"}]}' \\
   "$FEATURE_LIST" "$COMMIT_MSG" "$DIFF" | claude --print 2>/dev/null)
 
-[ -z "$ANALYSIS" ] && exit 0
+[ -z "$RAW_ANALYSIS" ] && exit 0
+
+ANALYSIS=$(echo "$RAW_ANALYSIS" | python3 -c "
+import sys, re, json
+text = sys.stdin.read().strip()
+m = re.search(r'\\\\{.*\\\\}', text, re.DOTALL)
+if m:
+    try:
+        obj = json.loads(m.group(0))
+        print(json.dumps(obj), end='')
+    except:
+        sys.exit(1)
+else:
+    sys.exit(1)
+") || exit 0
+
 mkdir -p ~/.vibescope/queue
 ESCAPED_MSG=$(echo "$COMMIT_MSG" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read().strip()))")
-cat > ~/.vibescope/queue/\${COMMIT_HASH}.json << EOF
+cat > ~/.vibescope/queue/\${COMMIT_HASH}.json << VIBESCOPE_END
 {"commitHash":"$COMMIT_HASH","commitMessage":$ESCAPED_MSG,"projectDir":"$PROJECT_DIR","analysis":$ANALYSIS,"createdAt":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
-EOF`;
+VIBESCOPE_END
+
+curl -s -X POST http://localhost:3333/notify --max-time 2 > /dev/null 2>&1 || true`;
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -93,11 +111,63 @@ function ProjectTab({ project, name, setName, repoUrl, setRepoUrl, saved, handle
 
 // ── Hooks Tab ─────────────────────────────────────────────
 function HooksTab() {
+  const [repoPath, setRepoPath] = useState("");
+  const [installState, setInstallState] = useState<"idle" | "ok" | "error">("idle");
+  const [installMsg, setInstallMsg] = useState("");
+
+  async function handleInstall() {
+    if (!repoPath.trim()) return;
+    setInstallState("idle");
+    try {
+      const res = await fetch("http://localhost:3333/api/install-hook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repoPath: repoPath.trim() }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setInstallState("ok");
+        setInstallMsg(json.dest);
+      } else {
+        setInstallState("error");
+        setInstallMsg(json.error ?? "unknown error");
+      }
+    } catch {
+      setInstallState("error");
+      setInstallMsg("Could not reach queue server — is VibeScope running?");
+    }
+  }
+
   return (
     <div className="st-section">
       <div className="st-field">
-        <label className="st-field-label">git post-commit hook</label>
-        <div className="st-field-hint">Auto-captures every commit and sends it for analysis.</div>
+        <label className="st-field-label">Install in a repo</label>
+        <div className="st-field-hint">Enter the absolute path to the repo you want to track.</div>
+        <div style={{ display: "flex", gap: 8, marginTop: 6 }}>
+          <input
+            className="st-input mono"
+            placeholder="/Users/you/code/my-project"
+            value={repoPath}
+            onChange={e => { setRepoPath(e.target.value); setInstallState("idle"); }}
+            style={{ flex: 1 }}
+          />
+          <button className="btn" data-variant="primary" onClick={handleInstall}>Install</button>
+        </div>
+        {installState === "ok" && (
+          <div style={{ marginTop: 6, fontSize: 11, color: "var(--green)" }}>
+            ✓ Installed at {installMsg}
+          </div>
+        )}
+        {installState === "error" && (
+          <div style={{ marginTop: 6, fontSize: 11, color: "var(--red)" }}>
+            {installMsg}
+          </div>
+        )}
+      </div>
+
+      <div className="st-field" style={{ marginTop: 8 }}>
+        <label className="st-field-label">Or copy manually</label>
+        <div className="st-field-hint">Paste this into <code style={{ fontFamily: "var(--font-mono)", fontSize: 10.5 }}>.git/hooks/post-commit</code> and make it executable.</div>
       </div>
 
       <div style={{ border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden" }}>

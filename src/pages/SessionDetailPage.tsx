@@ -134,7 +134,7 @@ function FirstRunMain({ projectName }: { projectName: string }) {
             </span>
           </div>
           <div className="firstrun-step firstrun-step-waiting">
-            <span className="sb-firstrun-pulse" style={{ position: "static", display: "inline-block" }}></span>
+            <span className="sb-firstrun-pulse" style={{ display: "inline-block" }}></span>
             <span>Waiting for first commit…</span>
           </div>
         </div>

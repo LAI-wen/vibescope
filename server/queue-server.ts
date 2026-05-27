@@ -72,6 +72,19 @@ app.get("/api/queue", (_req, res) => {
 });
 
 const PROJECTS_DIR = path.join(os.homedir(), ".vibescope", "projects");
+const HOOK_SRC = path.join(import.meta.dirname ?? __dirname, "../hooks/post-commit.sh");
+
+// POST /api/install-hook: copies post-commit.sh into the given repo's .git/hooks/
+app.post("/api/install-hook", express.json(), (req, res) => {
+  const repoPath = req.body?.repoPath as string | undefined;
+  if (!repoPath) { res.status(400).json({ error: "repoPath required" }); return; }
+  const hooksDir = path.join(repoPath, ".git", "hooks");
+  if (!fs.existsSync(hooksDir)) { res.status(400).json({ error: "not a git repo (no .git/hooks)" }); return; }
+  const dest = path.join(hooksDir, "post-commit");
+  fs.copyFileSync(HOOK_SRC, dest);
+  fs.chmodSync(dest, 0o755);
+  res.json({ ok: true, dest });
+});
 
 // POST /api/features: app syncs current project features so the hook can read them
 app.post("/api/features", express.json(), (req, res) => {
