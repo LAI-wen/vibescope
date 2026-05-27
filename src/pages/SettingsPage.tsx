@@ -25,9 +25,13 @@ EOF`;
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   async function handleCopy() {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // silently fail
+    }
   }
   return (
     <button
@@ -52,22 +56,34 @@ export function SettingsPage() {
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    if (!activeProjectId) return;
+    if (!activeProjectId) {
+      setProject(null);
+      setName("");
+      setRepoUrl("");
+      return;
+    }
+    let cancelled = false;
     getAllProjects().then((ps) => {
+      if (cancelled) return;
       const p = ps.find((p) => p.id === activeProjectId) ?? null;
       setProject(p);
       setName(p?.name ?? "");
       setRepoUrl(p?.repoUrl ?? "");
     });
+    return () => { cancelled = true; };
   }, [activeProjectId]);
 
   async function handleSave() {
     if (!project) return;
     const updated: Project = { ...project, name, repoUrl: repoUrl || undefined };
-    await putProject(updated);
-    setProject(updated);
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
+    try {
+      await putProject(updated);
+      setProject(updated);
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    } catch {
+      // silently fail
+    }
   }
 
   return (
