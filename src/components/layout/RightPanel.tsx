@@ -17,15 +17,15 @@ export function RightPanel() {
   }, [currentView, selectedSessionId]);
 
   async function handleToggle(sessionId: string, stepId: string) {
-    if (!session) return;
+    if (!session || session.id !== sessionId) return;
     const updated: Session = {
       ...session,
       nextSteps: session.nextSteps.map((s) =>
         s.id === stepId ? { ...s, done: !s.done } : s
       ),
     };
-    await putSession(updated);
     setSession(updated);
+    await putSession(updated);
   }
 
   const showNextSteps =
