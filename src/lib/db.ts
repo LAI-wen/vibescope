@@ -1,0 +1,99 @@
+import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import type { Project, Feature, Session, ErrorItem } from "../types/index";
+
+interface VibescopeDB extends DBSchema {
+  projects: { key: string; value: Project };
+  features: {
+    key: string;
+    value: Feature;
+    indexes: { "by-project": string };
+  };
+  sessions: {
+    key: string;
+    value: Session;
+    indexes: { "by-project": string; "by-feature": string };
+  };
+  errors: {
+    key: string;
+    value: ErrorItem;
+    indexes: { "by-project": string };
+  };
+}
+
+let dbPromise: Promise<IDBPDatabase<VibescopeDB>> | null = null;
+
+function getDb() {
+  if (!dbPromise) {
+    dbPromise = openDB<VibescopeDB>("vibescope", 1, {
+      upgrade(db) {
+        db.createObjectStore("projects", { keyPath: "id" });
+        const featureStore = db.createObjectStore("features", { keyPath: "id" });
+        featureStore.createIndex("by-project", "projectId");
+        const sessionStore = db.createObjectStore("sessions", { keyPath: "id" });
+        sessionStore.createIndex("by-project", "projectId");
+        sessionStore.createIndex("by-feature", "featureId");
+        const errorStore = db.createObjectStore("errors", { keyPath: "id" });
+        errorStore.createIndex("by-project", "projectId");
+      },
+    });
+  }
+  return dbPromise;
+}
+
+export async function getAllProjects(): Promise<Project[]> {
+  const db = await getDb();
+  return db.getAll("projects");
+}
+export async function putProject(project: Project): Promise<void> {
+  const db = await getDb();
+  await db.put("projects", project);
+}
+export async function deleteProject(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete("projects", id);
+}
+
+export async function getFeaturesByProject(projectId: string): Promise<Feature[]> {
+  const db = await getDb();
+  return db.getAllFromIndex("features", "by-project", projectId);
+}
+export async function putFeature(feature: Feature): Promise<void> {
+  const db = await getDb();
+  await db.put("features", feature);
+}
+export async function deleteFeature(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete("features", id);
+}
+
+export async function getSessionsByProject(projectId: string): Promise<Session[]> {
+  const db = await getDb();
+  const sessions = await db.getAllFromIndex("sessions", "by-project", projectId);
+  return sessions.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+}
+export async function getSession(id: string): Promise<Session | undefined> {
+  const db = await getDb();
+  return db.get("sessions", id);
+}
+export async function putSession(session: Session): Promise<void> {
+  const db = await getDb();
+  await db.put("sessions", session);
+}
+
+export async function getErrorsByProject(projectId: string): Promise<ErrorItem[]> {
+  const db = await getDb();
+  const errors = await db.getAllFromIndex("errors", "by-project", projectId);
+  return errors.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+}
+export async function putError(error: ErrorItem): Promise<void> {
+  const db = await getDb();
+  await db.put("errors", error);
+}
+export async function deleteError(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete("errors", id);
+}
