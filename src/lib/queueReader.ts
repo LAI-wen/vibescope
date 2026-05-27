@@ -1,6 +1,14 @@
 import { nanoid } from "nanoid";
 import { putSession } from "./db";
-import type { Session } from "../types/index";
+import type { Feature, Session } from "../types/index";
+
+export function syncFeatures(features: Feature[]): void {
+  fetch("http://localhost:3333/api/features", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(features),
+  }).catch(() => {/* best-effort */});
+}
 
 type QueueItem = {
   file: string;
@@ -10,6 +18,7 @@ type QueueItem = {
     projectDir: string;
     analysis: {
       featureId: string | null;
+      featureGuess?: string | null;
       summary: string;
       changedFiles: Session["changedFiles"];
       risks: Session["risks"];
@@ -37,12 +46,15 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
   if (items.length === 0) return 0;
 
   let processed = 0;
+  const newSessions: Session[] = [];
+
   for (const { file, data } of items) {
     try {
       const session: Session = {
         id: data.commitHash,
         projectId: activeProjectId,
         featureId: data.analysis.featureId ?? undefined,
+        featureGuess: data.analysis.featureGuess ?? undefined,
         title: data.commitMessage.split("\n")[0].slice(0, 60),
         commitHash: data.commitHash,
         commitMessage: data.commitMessage,
@@ -58,6 +70,7 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
         createdAt: data.createdAt,
       };
       await putSession(session);
+      newSessions.push(session);
       processed++;
     } catch {
       // skip malformed item
@@ -68,5 +81,19 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
       // best-effort DELETE — item will be re-processed next cycle (idempotent via commitHash ID)
     });
   }
+
+  // Send macOS notification for each new session
+  for (const s of newSessions) {
+    const highRisks = s.risks.filter((r) => r.severity === "high").length;
+    const body = highRisks > 0
+      ? `${highRisks} high-risk file${highRisks > 1 ? "s" : ""} changed — tap to review`
+      : s.summary.slice(0, 80);
+    fetch("http://localhost:3333/api/notify-os", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: s.title, body, subtitle: "VibeScope" }),
+    }).catch(() => {/* best-effort */});
+  }
+
   return processed;
 }

@@ -2,9 +2,10 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import Icons, { StatusIcon } from "../ui/Icons";
 import { timeAgo } from "../../lib/timeAgo";
 import { useAppStore } from "../../store/useAppStore";
-import { getAllProjects, getSessionsByProject, getErrorsByProject, putProject } from "../../lib/db";
+import { getAllProjects, getSessionsByProject, getErrorsByProject, getFeaturesByProject, putProject } from "../../lib/db";
+import { syncFeatures } from "../../lib/queueReader";
 import { nanoid } from "nanoid";
-import type { Project, Session, ErrorItem } from "../../types/index";
+import type { Project, Feature, Session, ErrorItem } from "../../types/index";
 
 function projectColor(name: string): string {
   const colors = ["#5e6ad2", "#7c3aed", "#06b6d4", "#22c55e", "#f97316", "#ef4444"];
@@ -27,6 +28,7 @@ export function LeftSidebar() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [errors, setErrors] = useState<ErrorItem[]>([]);
+  const [features, setFeatures] = useState<Feature[]>([]);
   const [query, setQuery] = useState("");
   const [projOpen, setProjOpen] = useState(false);
 
@@ -47,9 +49,12 @@ export function LeftSidebar() {
       Promise.all([
         getSessionsByProject(activeProjectId),
         getErrorsByProject(activeProjectId),
-      ]).then(([sess, errs]) => {
+        getFeaturesByProject(activeProjectId),
+      ]).then(([sess, errs, feats]) => {
         setSessions(sess);
         setErrors(errs);
+        setFeatures(feats);
+        syncFeatures(feats);
       });
     refresh();
     const interval = setInterval(refresh, 2000);
@@ -78,6 +83,12 @@ export function LeftSidebar() {
   const unsorted = sessions.filter((s) => !s.featureId).length;
   const currentProject =
     projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
+
+  const featureNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const f of features) map.set(f.id, f.name);
+    return map;
+  }, [features]);
 
   // Filtered sessions (search)
   const filtered = useMemo(() => {
@@ -319,7 +330,7 @@ export function LeftSidebar() {
               <div className="sb-card-foot">
                 <span className={"sb-tag " + (s.featureId ? "" : "sb-tag-unsorted")}>
                   {s.featureId ? (
-                    s.featureId.slice(0, 12)
+                    featureNameById.get(s.featureId) ?? s.featureId.slice(0, 12)
                   ) : (
                     <>
                       <span
@@ -345,6 +356,14 @@ export function LeftSidebar() {
                     style={{ color: "var(--red)" }}
                   >
                     Analysis failed
+                  </span>
+                )}
+                {!s.featureId && s.featureGuess && (
+                  <span
+                    className="sb-card-status-text"
+                    style={{ color: "var(--accent)" }}
+                  >
+                    Suggested: {s.featureGuess}
                   </span>
                 )}
               </div>

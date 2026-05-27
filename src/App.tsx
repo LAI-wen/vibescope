@@ -20,11 +20,27 @@ export default function App() {
     root.style.setProperty("--accent-fg", luminance > 160 ? "#08090a" : "#ffffff");
   }, [theme, density, accent]);
 
-  // Drain queue every 30s
+  // Drain queue: immediate on SSE "drain" event, fallback poll every 30s
   useEffect(() => {
     drainQueue(activeProjectId);
+
+    let es: EventSource | null = null;
+    function connect() {
+      es = new EventSource("http://localhost:3333/notify");
+      es.addEventListener("drain", () => drainQueue(activeProjectId));
+      es.onerror = () => {
+        es?.close();
+        // Retry SSE connection after 5s on disconnect
+        setTimeout(connect, 5_000);
+      };
+    }
+    connect();
+
     const interval = setInterval(() => drainQueue(activeProjectId), 30_000);
-    return () => clearInterval(interval);
+    return () => {
+      es?.close();
+      clearInterval(interval);
+    };
   }, [activeProjectId]);
 
   return <AppShell />;
