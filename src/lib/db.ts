@@ -25,15 +25,17 @@ let dbPromise: Promise<IDBPDatabase<VibescopeDB>> | null = null;
 function getDb() {
   if (!dbPromise) {
     dbPromise = openDB<VibescopeDB>("vibescope", 1, {
-      upgrade(db) {
-        db.createObjectStore("projects", { keyPath: "id" });
-        const featureStore = db.createObjectStore("features", { keyPath: "id" });
-        featureStore.createIndex("by-project", "projectId");
-        const sessionStore = db.createObjectStore("sessions", { keyPath: "id" });
-        sessionStore.createIndex("by-project", "projectId");
-        sessionStore.createIndex("by-feature", "featureId");
-        const errorStore = db.createObjectStore("errors", { keyPath: "id" });
-        errorStore.createIndex("by-project", "projectId");
+      upgrade(db, oldVersion) {
+        if (oldVersion < 1) {
+          db.createObjectStore("projects", { keyPath: "id" });
+          const featureStore = db.createObjectStore("features", { keyPath: "id" });
+          featureStore.createIndex("by-project", "projectId");
+          const sessionStore = db.createObjectStore("sessions", { keyPath: "id" });
+          sessionStore.createIndex("by-project", "projectId");
+          sessionStore.createIndex("by-feature", "featureId");
+          const errorStore = db.createObjectStore("errors", { keyPath: "id" });
+          errorStore.createIndex("by-project", "projectId");
+        }
       },
     });
   }
@@ -80,6 +82,10 @@ export async function getSession(id: string): Promise<Session | undefined> {
 export async function putSession(session: Session): Promise<void> {
   const db = await getDb();
   await db.put("sessions", session);
+}
+export async function deleteSession(id: string): Promise<void> {
+  const db = await getDb();
+  await db.delete("sessions", id);
 }
 
 export async function getErrorsByProject(projectId: string): Promise<ErrorItem[]> {
