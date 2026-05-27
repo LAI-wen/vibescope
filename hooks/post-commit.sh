@@ -14,6 +14,6 @@ ANALYSIS=$(printf 'feature list: %s\ncommit message: %s\ndiff:\n%s\n\nOutput ONL
 
 mkdir -p ~/.vibescope/queue
 ESCAPED_MSG=$(echo "$COMMIT_MSG" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read().strip()))")
-cat > ~/.vibescope/queue/${COMMIT_HASH}.json << EOF
+cat > ~/.vibescope/queue/${COMMIT_HASH}.json << VIBESCOPE_END
 {"commitHash":"$COMMIT_HASH","commitMessage":$ESCAPED_MSG,"projectDir":"$PROJECT_DIR","analysis":$ANALYSIS,"createdAt":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
-EOF
+VIBESCOPE_END
