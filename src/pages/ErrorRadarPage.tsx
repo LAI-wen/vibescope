@@ -1,9 +1,9 @@
 import { useState, useEffect } from "react";
-import { Loader2, CheckCircle } from "lucide-react";
 import { nanoid } from "nanoid";
 import { useAppStore } from "../store/useAppStore";
 import { getErrorsByProject, putError } from "../lib/db";
 import type { ErrorItem } from "../types/index";
+import Icons from "../components/ui/Icons";
 
 type Tab = "open" | "fixed" | "all";
 
@@ -93,175 +93,263 @@ export function ErrorRadarPage() {
     if (tab === "fixed") return e.status === "fixed";
     return true;
   });
+
+  const openCount = errors.filter((e) => e.status === "open").length;
+  const fixedCount = errors.filter((e) => e.status === "fixed").length;
   const selected = errors.find((e) => e.id === selectedId);
 
   if (!activeProjectId) {
-    return <div className="p-8 text-sm" style={{ color: "#71717a" }}>Select a project first.</div>;
+    return (
+      <div className="page">
+        <div style={{ padding: "32px 24px", fontSize: 13, color: "var(--text-faint)" }}>
+          Select a project first.
+        </div>
+      </div>
+    );
   }
 
   return (
-    <div className="p-8 h-full flex flex-col gap-6">
-      {/* Paste area */}
-      <div>
-        <h1
-          className="text-xl font-bold mb-4"
-          style={{ fontFamily: "Syne, sans-serif", color: "#e8e8e8" }}
-        >
-          Error Radar
-        </h1>
-        <textarea
-          value={raw}
-          onChange={(e) => setRaw(e.target.value)}
-          placeholder="Paste error message, stack trace, or build log here..."
-          className="w-full h-28 rounded-xl px-4 py-3 text-sm resize-none focus:outline-none"
-          style={{
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.08)",
-            color: "#e8e8e8",
-            fontFamily: "JetBrains Mono, monospace",
-          }}
-        />
-        <p className="text-xs mt-1 mb-2" style={{ color: "#3f3f46" }}>
-          Stays on this machine. Goes to Claude via OpenRouter for translation only.
-        </p>
-        <button
-          onClick={handleTranslate}
-          disabled={translating || !raw.trim()}
-          className="flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium disabled:opacity-40"
-          style={{ background: "#00e5cc", color: "#000" }}
-        >
-          {translating && <Loader2 size={14} className="animate-spin" />}
-          {translating ? "Translating..." : "Translate Error"}
-        </button>
+    <div className="page">
+      <div className="page-h">
+        <div>
+          <div className="sub">Error Radar</div>
+          <div className="title">Errors</div>
+        </div>
+        <div className="page-h-actions">
+          {/* TODO: "Last 7 days" filter — not implemented yet */}
+        </div>
       </div>
 
-      {/* Error list + detail */}
-      <div className="flex gap-6 flex-1 min-h-0">
-        {/* Left: list */}
-        <div className="w-64 shrink-0 flex flex-col">
-          <div className="flex gap-1 mb-3">
-            {(["open", "fixed", "all"] as Tab[]).map((t) => (
+      {/* Paste area */}
+      <div className="er-paste">
+        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: "var(--text-dim)" }}>
+          <Icons.Lightbulb size={13} />
+          <span>Paste any error message to translate it into plain English and get a suggested fix.</span>
+        </div>
+        <textarea
+          className="er-paste-textarea"
+          placeholder="Paste an error from your terminal, browser console, or test output…"
+          value={raw}
+          onChange={(e) => setRaw(e.target.value)}
+        />
+        <div className="er-paste-row">
+          <span className="hint">
+            Runs through <code style={{ fontFamily: "var(--font-mono)" }}>claude --print</code> locally via OpenRouter. Stays on this machine.
+          </span>
+          <span style={{ flex: 1 }}></span>
+          <button className="btn" data-variant="ghost" onClick={() => setRaw("")}>Clear</button>
+          <button
+            className="btn"
+            data-variant="primary"
+            onClick={handleTranslate}
+            disabled={translating || !raw.trim()}
+          >
+            {translating ? (
+              <><span className="sb-spin" style={{ width: 10, height: 10 }}></span> Translating…</>
+            ) : (
+              <><Icons.Sparkle size={12} /> Translate</>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Tabs + list + detail */}
+      <div className="er-grid">
+        <div className="er-list">
+          <div className="er-tabs">
+            {(
+              [
+                ["open", "Open", openCount],
+                ["fixed", "Fixed", fixedCount],
+                ["all", "All", errors.length],
+              ] as [Tab, string, number][]
+            ).map(([k, label, n]) => (
               <button
-                key={t}
-                onClick={() => setTab(t)}
-                className="px-3 py-1 rounded-lg text-xs capitalize"
-                style={
-                  tab === t
-                    ? { background: "#00e5cc", color: "#000" }
-                    : { background: "rgba(255,255,255,0.04)", color: "#71717a" }
-                }
+                key={k}
+                className="er-tab"
+                data-active={String(tab === k)}
+                onClick={() => setTab(k)}
               >
-                {t}
+                {label} <span className="num">{n}</span>
               </button>
             ))}
           </div>
-          <div className="space-y-2 overflow-y-auto flex-1">
-            {filteredErrors.map((e) => (
-              <button
-                key={e.id}
-                onClick={() => setSelectedId(e.id)}
-                className="w-full text-left rounded-xl p-3"
-                style={{
-                  background: selectedId === e.id ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.03)",
-                  border: `1px solid ${selectedId === e.id ? "rgba(255,255,255,0.1)" : "rgba(255,255,255,0.05)"}`,
-                }}
-              >
-                <p
-                  className="text-xs truncate mb-1"
-                  style={{ color: "#e8e8e8", fontFamily: "JetBrains Mono, monospace" }}
-                >
-                  {e.raw.split("\n")[0].slice(0, 50)}
-                </p>
+
+          {filteredErrors.map((e) => (
+            <div
+              key={e.id}
+              className={"er-error-card" + (selectedId === e.id ? " er-error-card-active" : "")}
+              onClick={() => setSelectedId(e.id)}
+            >
+              <div className="er-error-card-raw">{e.raw.split("\n")[0].slice(0, 60)}</div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4 }}>
                 <span
-                  className="text-xs"
-                  style={{ color: e.status === "fixed" ? "#10b981" : "#ef4444" }}
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 500,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.05em",
+                    color: e.status === "fixed" ? "var(--green)" : "var(--red)",
+                  }}
                 >
                   {e.status}
                 </span>
-              </button>
-            ))}
-            {filteredErrors.length === 0 && (
-              <p className="text-xs text-center py-4" style={{ color: "#3f3f46" }}>
-                No {tab} errors.
-              </p>
-            )}
-          </div>
+                <span style={{ fontSize: 10, color: "var(--text-faint)" }}>
+                  {new Date(e.createdAt).toLocaleDateString()}
+                </span>
+              </div>
+            </div>
+          ))}
+
+          {filteredErrors.length === 0 && (
+            <div
+              style={{
+                padding: "24px 12px",
+                textAlign: "center",
+                fontSize: 12,
+                color: "var(--text-faint)",
+              }}
+            >
+              No {tab} errors.
+            </div>
+          )}
         </div>
 
-        {/* Right: detail */}
+        {/* Detail panel */}
         {selected ? (
-          <div
-            className="flex-1 rounded-2xl p-5 overflow-y-auto"
-            style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}
-          >
-            <div className="mb-4">
-              <p className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: "#71717a" }}>
-                Raw Error
-              </p>
-              <pre
-                className="text-xs rounded-lg p-3 overflow-x-auto"
+          <div className="er-detail">
+            <div className="er-error-header">
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 12, color: "var(--text-mute)", marginBottom: 4 }}>
+                  {new Date(selected.createdAt).toLocaleString()}
+                </div>
+                <div
+                  style={{
+                    fontFamily: "var(--font-mono)",
+                    fontSize: 11,
+                    color: "var(--text-dim)",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {selected.raw.split("\n")[0]}
+                </div>
+              </div>
+              <span
                 style={{
-                  background: "rgba(0,0,0,0.3)",
-                  color: "#ef4444",
-                  fontFamily: "JetBrains Mono, monospace",
-                  whiteSpace: "pre-wrap",
+                  fontSize: 10,
+                  fontWeight: 500,
+                  textTransform: "uppercase",
+                  color: selected.status === "fixed" ? "var(--green)" : "var(--red)",
                 }}
               >
-                {selected.raw}
-              </pre>
+                {selected.status}
+              </span>
             </div>
-            {selected.translation && (
-              <div className="mb-4">
-                <p className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: "#00e5cc" }}>
-                  In Plain English
-                </p>
-                <p className="text-sm leading-relaxed" style={{ color: "#e8e8e8" }}>
-                  {selected.translation}
-                </p>
-              </div>
-            )}
-            {selected.suggestion && (
-              <div className="mb-4">
-                <p className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: "#71717a" }}>
-                  Suggestion
-                </p>
-                <p className="text-sm leading-relaxed" style={{ color: "#e8e8e8" }}>
-                  {selected.suggestion}
-                </p>
-              </div>
-            )}
-            {selected.relatedFiles && selected.relatedFiles.length > 0 && (
-              <div className="mb-4">
-                <p className="text-xs font-semibold uppercase tracking-widest mb-2" style={{ color: "#71717a" }}>
-                  Related Files
-                </p>
-                <ul className="space-y-1">
-                  {selected.relatedFiles.map((f) => (
-                    <li key={f} className="text-xs" style={{ color: "#71717a", fontFamily: "JetBrains Mono, monospace" }}>
-                      {f}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {selected.status === "open" && (
-              <button
-                onClick={() => handleMarkFixed(selected.id)}
-                className="flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium"
+
+            <div className="er-error-section">
+              <div
                 style={{
-                  background: "rgba(16,185,129,0.15)",
-                  color: "#10b981",
-                  border: "1px solid rgba(16,185,129,0.3)",
+                  fontSize: 11,
+                  fontWeight: 600,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.06em",
+                  color: "var(--text-mute)",
+                  marginBottom: 6,
                 }}
               >
-                <CheckCircle size={14} />
-                Mark as Fixed
-              </button>
+                Raw Error
+              </div>
+              <pre className="er-error-raw">{selected.raw}</pre>
+            </div>
+
+            {selected.translation && (
+              <div className="er-error-section">
+                <div
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 600,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.06em",
+                    color: "var(--accent)",
+                    marginBottom: 6,
+                  }}
+                >
+                  In plain English
+                </div>
+                <div style={{ fontSize: 13, lineHeight: 1.6, color: "var(--text)" }}>
+                  {selected.translation}
+                </div>
+              </div>
+            )}
+
+            {selected.suggestion && (
+              <div className="er-error-section">
+                <div
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 600,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.06em",
+                    color: "var(--text-mute)",
+                    marginBottom: 6,
+                  }}
+                >
+                  Suggestion
+                </div>
+                <div style={{ fontSize: 13, lineHeight: 1.6, color: "var(--text)" }}>
+                  {selected.suggestion}
+                </div>
+              </div>
+            )}
+
+            {selected.relatedFiles && selected.relatedFiles.length > 0 && (
+              <div className="er-error-section">
+                <div
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 600,
+                    textTransform: "uppercase",
+                    letterSpacing: "0.06em",
+                    color: "var(--text-mute)",
+                    marginBottom: 6,
+                  }}
+                >
+                  Related files
+                </div>
+                {selected.relatedFiles.map((f, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      fontFamily: "var(--font-mono)",
+                      fontSize: 11,
+                      color: "var(--text-dim)",
+                      marginBottom: 2,
+                    }}
+                  >
+                    {f}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {selected.status === "open" && (
+              <div className="er-actions">
+                <button
+                  className="btn"
+                  data-variant="primary"
+                  onClick={() => handleMarkFixed(selected.id)}
+                >
+                  <Icons.Check size={12} /> Mark as Fixed
+                </button>
+              </div>
             )}
           </div>
         ) : (
-          <div className="flex-1 flex items-center justify-center">
-            <p className="text-sm" style={{ color: "#3f3f46" }}>Select an error to see details.</p>
+          <div className="er-detail er-detail-empty">
+            <Icons.AlertTri size={20} stroke="var(--text-faint)" />
+            <span>Select an error to see details.</span>
           </div>
         )}
       </div>

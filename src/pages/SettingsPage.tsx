@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { Copy, Check } from "lucide-react";
+import Icons from "../components/ui/Icons";
 import { useAppStore } from "../store/useAppStore";
 import { getAllProjects, putProject } from "../lib/db";
 import type { Project } from "../types/index";
@@ -29,24 +29,167 @@ function CopyButton({ text }: { text: string }) {
       await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // silently fail
-    }
+    } catch { /* silently fail */ }
   }
   return (
-    <button
-      onClick={handleCopy}
-      className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs"
-      style={{ background: "rgba(255,255,255,0.05)", color: copied ? "#00e5cc" : "#71717a" }}
-    >
-      {copied ? <Check size={12} /> : <Copy size={12} />}
-      {copied ? "Copied!" : "Copy"}
+    <button className="btn" data-variant="ghost" onClick={handleCopy}
+            style={{ fontSize: 11, padding: "3px 8px" }}>
+      {copied ? <><Icons.Check size={11}/> Copied!</> : <><Icons.Copy size={11}/> Copy</>}
     </button>
   );
 }
 
-type Tab = "project" | "hooks";
+const ACCENT_OPTIONS = ["#5e6ad2", "#7c3aed", "#06b6d4", "#22c55e", "#f97316", "#ef4444"];
 
+type Tab = "project" | "hooks" | "appearance";
+
+// ── Project Tab ───────────────────────────────────────────
+interface ProjectTabProps {
+  project: Project | null;
+  name: string;
+  setName: (v: string) => void;
+  repoUrl: string;
+  setRepoUrl: (v: string) => void;
+  saved: boolean;
+  handleSave: () => void;
+}
+
+function ProjectTab({ project, name, setName, repoUrl, setRepoUrl, saved, handleSave }: ProjectTabProps) {
+  if (!project) {
+    return (
+      <div className="st-section">
+        <p style={{ fontSize: 13, color: "var(--text-mute)" }}>Select a project from the sidebar.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="st-section">
+      <div className="st-field">
+        <label className="st-field-label">Project name</label>
+        <input className="st-input" value={name} onChange={e => setName(e.target.value)}/>
+        <div className="st-field-hint">Shown in the sidebar.</div>
+      </div>
+
+      <div className="st-field">
+        <label className="st-field-label">GitHub repository</label>
+        <input className="st-input mono" value={repoUrl} onChange={e => setRepoUrl(e.target.value)}
+               placeholder="https://github.com/user/repo"/>
+        <div className="st-field-hint">Optional. When set, commit hashes link to GitHub.</div>
+      </div>
+
+      <div className="st-field">
+        <label className="st-field-label">Default branch</label>
+        <input className="st-input mono" value={project.defaultBranch ?? "main"} readOnly
+               style={{ maxWidth: 220, color: "var(--text-mute)" }}/>
+      </div>
+
+      <button className="btn" data-variant="primary" onClick={handleSave}>
+        {saved ? <><Icons.Check size={12}/> Saved!</> : "Save changes"}
+      </button>
+    </div>
+  );
+}
+
+// ── Hooks Tab ─────────────────────────────────────────────
+function HooksTab() {
+  return (
+    <div className="st-section">
+      <div className="st-field">
+        <label className="st-field-label">git post-commit hook</label>
+        <div className="st-field-hint">Auto-captures every commit and sends it for analysis.</div>
+      </div>
+
+      <div style={{ border: "1px solid var(--border)", borderRadius: 8, overflow: "hidden" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between",
+                      padding: "6px 12px", background: "var(--surface-2)",
+                      borderBottom: "1px solid var(--border)" }}>
+          <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--text-mute)" }}>
+            .git/hooks/post-commit
+          </span>
+          <CopyButton text={POST_COMMIT_HOOK}/>
+        </div>
+        <pre style={{ margin: 0, padding: "12px 14px", fontSize: 11,
+                      fontFamily: "var(--font-mono)", color: "var(--text-dim)",
+                      maxHeight: 200, overflow: "auto", lineHeight: 1.5 }}>
+          {POST_COMMIT_HOOK}
+        </pre>
+      </div>
+
+      <div style={{ marginTop: 16, padding: "10px 12px", borderRadius: 7,
+                    background: "color-mix(in oklab, var(--accent) 8%, transparent)",
+                    border: "1px solid color-mix(in oklab, var(--accent) 20%, transparent)" }}>
+        <div style={{ fontSize: 11, fontWeight: 600, color: "var(--accent)", marginBottom: 4 }}>Queue location</div>
+        <div style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--text-mute)" }}>
+          ~/.vibescope/queue/
+        </div>
+        <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>
+          Data never leaves your machine.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Appearance Tab ────────────────────────────────────────
+function AppearanceTab() {
+  const { theme, setTheme, density, setDensity, accent, setAccent } = useAppStore();
+
+  return (
+    <div className="st-section">
+      {/* Dark/Light mode */}
+      <div className="st-field">
+        <label className="st-field-label">Color scheme</label>
+        <div style={{ display: "flex", gap: 8 }}>
+          {(["dark", "light"] as const).map(t => (
+            <button key={t} className="btn"
+                    data-variant={theme === t ? "primary" : "ghost"}
+                    onClick={() => setTheme(t)}
+                    style={{ textTransform: "capitalize", minWidth: 80 }}>
+              {t === "dark" ? <><Icons.Moon size={12}/> Dark</> : <><Icons.Sun size={12}/> Light</>}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Density */}
+      <div className="st-field">
+        <label className="st-field-label">Density</label>
+        <div style={{ display: "flex", gap: 8 }}>
+          {(["compact", "regular", "comfy"] as const).map(d => (
+            <button key={d} className="btn"
+                    data-variant={density === d ? "primary" : "ghost"}
+                    onClick={() => setDensity(d)}
+                    style={{ textTransform: "capitalize", minWidth: 80 }}>
+              {d}
+            </button>
+          ))}
+        </div>
+        <div className="st-field-hint">Controls spacing and font sizes throughout the app.</div>
+      </div>
+
+      {/* Accent color */}
+      <div className="st-field">
+        <label className="st-field-label">Accent color</label>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {ACCENT_OPTIONS.map(color => (
+            <button key={color}
+                    onClick={() => setAccent(color)}
+                    style={{
+                      width: 28, height: 28, borderRadius: 7,
+                      background: color, border: "none", cursor: "default",
+                      outline: accent === color ? "2px solid var(--text)" : "2px solid transparent",
+                      outlineOffset: 2, transition: "outline 80ms",
+                    }}/>
+          ))}
+        </div>
+        <div className="st-field-hint">Used for interactive elements and highlights.</div>
+      </div>
+    </div>
+  );
+}
+
+// ── Main Page ─────────────────────────────────────────────
 export function SettingsPage() {
   const { activeProjectId } = useAppStore();
   const [tab, setTab] = useState<Tab>("project");
@@ -81,139 +224,37 @@ export function SettingsPage() {
       setProject(updated);
       setSaved(true);
       setTimeout(() => setSaved(false), 2000);
-    } catch {
-      // silently fail
-    }
+    } catch { /* silently fail */ }
   }
 
   return (
-    <div className="p-8 max-w-2xl">
-      <h1
-        className="text-xl font-bold mb-6"
-        style={{ fontFamily: "Syne, sans-serif", color: "#e8e8e8" }}
-      >
-        Settings
-      </h1>
+    <div className="page">
+      <div className="page-h" style={{ borderBottom: 0, paddingBottom: 0, marginBottom: 14 }}>
+        <div>
+          <div className="sub">Settings</div>
+          <div className="title">Project &amp; hooks</div>
+        </div>
+      </div>
 
-      <div
-        className="flex gap-1 mb-6 rounded-xl p-1"
-        style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.06)" }}
-      >
-        {(["project", "hooks"] as Tab[]).map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className="flex-1 rounded-lg py-2 text-sm font-medium capitalize"
-            style={
-              tab === t
-                ? { background: "rgba(255,255,255,0.08)", color: "#e8e8e8" }
-                : { color: "#71717a" }
-            }
-          >
-            {t === "hooks" ? "Hook Setup" : "Project"}
-          </button>
-        ))}
+      <div className="st-tabs">
+        <button className="st-tab" data-active={String(tab === "project")} onClick={() => setTab("project")}>Project</button>
+        <button className="st-tab" data-active={String(tab === "hooks")} onClick={() => setTab("hooks")}>Hook Setup</button>
+        <button className="st-tab" data-active={String(tab === "appearance")} onClick={() => setTab("appearance")}>Appearance</button>
       </div>
 
       {tab === "project" && (
-        <div className="space-y-4">
-          {!project ? (
-            <p className="text-sm" style={{ color: "#71717a" }}>Select a project from the sidebar.</p>
-          ) : (
-            <>
-              <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: "#71717a" }}>
-                  Project Name
-                </label>
-                <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-xl px-4 py-2.5 text-sm focus:outline-none"
-                  style={{
-                    background: "rgba(255,255,255,0.04)",
-                    border: "1px solid rgba(255,255,255,0.08)",
-                    color: "#e8e8e8",
-                  }}
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium mb-1.5" style={{ color: "#71717a" }}>
-                  GitHub Repository URL (optional)
-                </label>
-                <input
-                  value={repoUrl}
-                  onChange={(e) => setRepoUrl(e.target.value)}
-                  placeholder="https://github.com/user/repo"
-                  className="w-full rounded-xl px-4 py-2.5 text-sm focus:outline-none"
-                  style={{
-                    background: "rgba(255,255,255,0.04)",
-                    border: "1px solid rgba(255,255,255,0.08)",
-                    color: "#e8e8e8",
-                  }}
-                />
-              </div>
-              <button
-                onClick={handleSave}
-                className="flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-medium"
-                style={
-                  saved
-                    ? { background: "rgba(16,185,129,0.15)", color: "#10b981", border: "1px solid rgba(16,185,129,0.3)" }
-                    : { background: "#00e5cc", color: "#000" }
-                }
-              >
-                {saved && <Check size={14} />}
-                {saved ? "Saved!" : "Save Changes"}
-              </button>
-            </>
-          )}
-        </div>
+        <ProjectTab
+          project={project}
+          name={name}
+          setName={setName}
+          repoUrl={repoUrl}
+          setRepoUrl={setRepoUrl}
+          saved={saved}
+          handleSave={handleSave}
+        />
       )}
-
-      {tab === "hooks" && (
-        <div className="space-y-6">
-          <div>
-            <h3 className="text-sm font-semibold mb-1" style={{ color: "#e8e8e8" }}>
-              git post-commit Hook
-            </h3>
-            <p className="text-xs mb-3" style={{ color: "#71717a" }}>
-              Auto-captures every commit and sends it to VibeScope for analysis.
-            </p>
-            <div
-              className="rounded-xl overflow-hidden"
-              style={{ border: "1px solid rgba(255,255,255,0.07)" }}
-            >
-              <div
-                className="flex items-center justify-between px-4 py-2"
-                style={{ background: "rgba(255,255,255,0.03)", borderBottom: "1px solid rgba(255,255,255,0.05)" }}
-              >
-                <span className="text-xs" style={{ color: "#71717a", fontFamily: "JetBrains Mono, monospace" }}>
-                  .git/hooks/post-commit
-                </span>
-                <CopyButton text={POST_COMMIT_HOOK} />
-              </div>
-              <pre
-                className="p-4 text-xs overflow-x-auto"
-                style={{ color: "#71717a", fontFamily: "JetBrains Mono, monospace", maxHeight: "180px" }}
-              >
-                {POST_COMMIT_HOOK}
-              </pre>
-            </div>
-          </div>
-
-          <div
-            className="rounded-xl p-4"
-            style={{ background: "rgba(0,229,204,0.05)", border: "1px solid rgba(0,229,204,0.15)" }}
-          >
-            <p className="text-xs font-semibold mb-1" style={{ color: "#00e5cc" }}>Queue Location</p>
-            <p className="text-xs" style={{ color: "#71717a", fontFamily: "JetBrains Mono, monospace" }}>
-              ~/.vibescope/queue/
-            </p>
-            <p className="text-xs mt-2" style={{ color: "#3f3f46" }}>
-              JSON files written here are read by VibeScope on startup. Data never leaves your machine.
-            </p>
-          </div>
-        </div>
-      )}
+      {tab === "hooks" && <HooksTab/>}
+      {tab === "appearance" && <AppearanceTab/>}
     </div>
   );
 }

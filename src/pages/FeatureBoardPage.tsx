@@ -1,33 +1,110 @@
 import { useEffect, useState } from "react";
-import { Plus } from "lucide-react";
 import { nanoid } from "nanoid";
-import { KanbanColumn } from "../components/features/KanbanColumn";
+import Icons from "../components/ui/Icons";
 import { useAppStore } from "../store/useAppStore";
-import { getFeaturesByProject, getSessionsByProject, putFeature } from "../lib/db";
+import {
+  getFeaturesByProject,
+  getSessionsByProject,
+  putFeature,
+  putSession,
+} from "../lib/db";
 import type { Feature, Session, FeatureStatus } from "../types/index";
 
-const columns: FeatureStatus[] = ["todo", "in_progress", "shipped"];
+const COLUMNS: { id: FeatureStatus; name: string }[] = [
+  { id: "todo", name: "Todo" },
+  { id: "in_progress", name: "In progress" },
+  { id: "shipped", name: "Shipped" },
+];
 
 export function FeatureBoardPage() {
   const { activeProjectId } = useAppStore();
   const [features, setFeatures] = useState<Feature[]>([]);
-  const [sessionsByFeature, setSessionsByFeature] = useState<Record<string, Session[]>>({});
+  const [sessions, setSessions] = useState<Session[]>([]);
+
+  // Drag state — { from: colId, id: featureId }
+  const [drag, setDrag] = useState<{ from: FeatureStatus; id: string } | null>(null);
+  // Drop target — { col: colId, beforeIndex: number }
+  const [dropTarget, setDropTarget] = useState<{ col: FeatureStatus; beforeIndex: number } | null>(null);
 
   useEffect(() => {
     if (!activeProjectId) return;
     Promise.all([
       getFeaturesByProject(activeProjectId),
       getSessionsByProject(activeProjectId),
-    ]).then(([feats, sessions]) => {
+    ]).then(([feats, sess]) => {
       setFeatures(feats);
-      const map: Record<string, Session[]> = {};
-      for (const s of sessions) {
-        if (s.featureId) map[s.featureId] = [...(map[s.featureId] ?? []), s];
-      }
-      setSessionsByFeature(map);
+      setSessions(sess);
     });
   }, [activeProjectId]);
 
+  // ── Drag handlers ─────────────────────────────────────
+  function onDragStart(colId: FeatureStatus, featureId: string, e: React.DragEvent) {
+    setDrag({ from: colId, id: featureId });
+    e.dataTransfer.effectAllowed = "move";
+    try { e.dataTransfer.setData("text/plain", featureId); } catch {}
+  }
+
+  function onDragEnd() {
+    setDrag(null);
+    setDropTarget(null);
+  }
+
+  function onDragOverCard(e: React.DragEvent, col: FeatureStatus, idx: number) {
+    if (!drag) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const before = (e.clientY - rect.top) < rect.height / 2;
+    setDropTarget({ col, beforeIndex: before ? idx : idx + 1 });
+  }
+
+  function onDragOverEmpty(e: React.DragEvent, col: FeatureStatus, colLength: number) {
+    if (!drag) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    setDropTarget({ col, beforeIndex: colLength });
+  }
+
+  function onDrop(e: React.DragEvent) {
+    if (!drag || !dropTarget) return;
+    e.preventDefault();
+
+    setFeatures((prev) => {
+      // Build per-column lists
+      const colMap: Record<FeatureStatus, Feature[]> = {
+        todo: prev.filter((f) => f.status === "todo"),
+        in_progress: prev.filter((f) => f.status === "in_progress"),
+        shipped: prev.filter((f) => f.status === "shipped"),
+      };
+
+      const srcList = colMap[drag.from];
+      const srcIdx = srcList.findIndex((f) => f.id === drag.id);
+      if (srcIdx === -1) return prev;
+      const [moved] = srcList.splice(srcIdx, 1);
+
+      const dstList = drag.from === dropTarget.col ? srcList : colMap[dropTarget.col];
+      let insertAt = dropTarget.beforeIndex;
+      if (drag.from === dropTarget.col && srcIdx < dropTarget.beforeIndex) {
+        insertAt = dropTarget.beforeIndex - 1;
+      }
+      const updatedFeature: Feature = { ...moved, status: dropTarget.col };
+      dstList.splice(insertAt, 0, updatedFeature);
+
+      // Persist asynchronously
+      putFeature(updatedFeature);
+
+      return [
+        ...colMap.todo,
+        ...colMap.in_progress,
+        ...colMap.shipped,
+      ];
+    });
+
+    setDrag(null);
+    setDropTarget(null);
+  }
+
+  // ── Add feature ───────────────────────────────────────
   async function handleAddFeature() {
     if (!activeProjectId) return;
     const name = prompt("Feature name:");
@@ -43,47 +120,139 @@ export function FeatureBoardPage() {
     setFeatures((fs) => [...fs, feature]);
   }
 
-  async function handleDrop(featureId: string, status: FeatureStatus) {
-    const feature = features.find((f) => f.id === featureId);
-    if (!feature || feature.status === status) return;
-    const updated = { ...feature, status };
-    setFeatures((fs) => fs.map((f) => (f.id === featureId ? updated : f)));
-    await putFeature(updated);
+  // ── Assign session to feature ─────────────────────────
+  async function handleAssignFeature(sessionId: string, featureId: string) {
+    if (!featureId) return;
+    const session = sessions.find((s) => s.id === sessionId);
+    if (!session) return;
+    const updated = { ...session, featureId };
+    setSessions((ss) => ss.map((s) => (s.id === sessionId ? updated : s)));
+    await putSession(updated);
   }
 
   if (!activeProjectId) {
-    return <div className="p-8 text-sm" style={{ color: "#71717a" }}>Select a project first.</div>;
+    return (
+      <div className="page" style={{ display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <span style={{ fontSize: 13, color: "var(--text-mute)" }}>Select a project first.</span>
+      </div>
+    );
   }
 
+  const unsortedSessions = sessions.filter((s) => !s.featureId);
+
   return (
-    <div className="p-8">
-      <div className="flex items-center justify-between mb-6">
-        <h1
-          className="text-xl font-bold"
-          style={{ fontFamily: "Syne, sans-serif", color: "#e8e8e8" }}
-        >
-          Feature Board
-        </h1>
-        <button
-          onClick={handleAddFeature}
-          className="flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-medium"
-          style={{ background: "#00e5cc", color: "#000" }}
-        >
-          <Plus size={14} />
-          Add Feature
-        </button>
+    <div className="page" style={{ display: "flex", flexDirection: "column" }}>
+      {/* Page header */}
+      <div className="page-h">
+        <div>
+          <div className="sub">Feature Board</div>
+          <div className="title">Roadmap</div>
+        </div>
+        <div className="page-h-actions">
+          <button className="btn" data-variant="primary" onClick={handleAddFeature}>
+            <Icons.Plus size={12} /> Add feature
+          </button>
+        </div>
       </div>
-      <div className="flex gap-4">
-        {columns.map((status) => (
-          <KanbanColumn
-            key={status}
-            status={status}
-            features={features.filter((f) => f.status === status)}
-            sessionsByFeature={sessionsByFeature}
-            onFeatureClick={(f) => console.log("feature:", f.id)}
-            onDrop={handleDrop}
-          />
-        ))}
+
+      {/* Inbox: unsorted sessions */}
+      {unsortedSessions.length > 0 && (
+        <div className="fb-inbox">
+          <div className="fb-inbox-h">
+            <Icons.Sparkle size={12} stroke="var(--accent)" />
+            <span>Inbox</span>
+            <span className="badge">{unsortedSessions.length} unsorted</span>
+            <span style={{ flex: 1 }}></span>
+            <span style={{ fontSize: 11, color: "var(--text-mute)" }}>Assign sessions to features</span>
+          </div>
+          {unsortedSessions.map((s) => (
+            <div key={s.id} className="fb-inbox-item">
+              <span className="fb-inbox-item-title">{s.title}</span>
+              <select
+                className="fb-inbox-select"
+                value=""
+                onChange={(e) => handleAssignFeature(s.id, e.target.value)}
+              >
+                <option value="">Assign to feature…</option>
+                {features.map((f) => (
+                  <option key={f.id} value={f.id}>{f.name}</option>
+                ))}
+              </select>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Kanban board */}
+      <div className="fb-board">
+        {COLUMNS.map((col) => {
+          const colFeatures = features.filter((f) => f.status === col.id);
+          const isDragTarget = !!(drag && dropTarget?.col === col.id);
+
+          return (
+            <div
+              key={col.id}
+              className="fb-col"
+              data-drag-target={String(isDragTarget)}
+              onDragOver={(e) => {
+                if (colFeatures.length === 0) onDragOverEmpty(e, col.id, 0);
+              }}
+              onDrop={onDrop}
+            >
+              {/* Column header */}
+              <div className="fb-col-h">
+                <span className="status-dot" data-col={col.id}></span>
+                <span className="fb-col-name">{col.name}</span>
+                <span className="badge">{colFeatures.length}</span>
+              </div>
+
+              {/* Cards */}
+              <div className="fb-col-cards">
+                {colFeatures.map((f, idx) => {
+                  const sessionCount = sessions.filter((s) => s.featureId === f.id).length;
+                  return (
+                    <div key={f.id}>
+                      {/* Drop indicator before card */}
+                      {dropTarget?.col === col.id && dropTarget.beforeIndex === idx && (
+                        <div className="fb-drop-zone"></div>
+                      )}
+                      <div
+                        className="fb-card"
+                        draggable
+                        data-dragging={String(drag?.id === f.id)}
+                        onDragStart={(e) => onDragStart(col.id, f.id, e)}
+                        onDragEnd={onDragEnd}
+                        onDragOver={(e) => onDragOverCard(e, col.id, idx)}
+                        onDrop={onDrop}
+                      >
+                        <div className="fb-card-name">{f.name}</div>
+                        <div className="fb-card-meta">
+                          <span>{sessionCount} session{sessionCount !== 1 ? "s" : ""}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {/* Drop indicator at end of column */}
+                {dropTarget?.col === col.id && dropTarget.beforeIndex === colFeatures.length && (
+                  <div className="fb-drop-zone"></div>
+                )}
+
+                {/* Empty state */}
+                {colFeatures.length === 0 && (
+                  <div
+                    className="fb-col-empty"
+                    onDragOver={(e) => onDragOverEmpty(e, col.id, 0)}
+                    onDrop={onDrop}
+                  >
+                    Drop here
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -1,25 +1,39 @@
-import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
-import { Loader2, GitCommit } from "lucide-react";
-import { SummaryCard } from "../components/dashboard/SummaryCard";
-import { ChangedFilesCard } from "../components/dashboard/ChangedFilesCard";
-import { RisksCard } from "../components/dashboard/RisksCard";
+import { useState, useEffect, useRef } from "react";
+import Icons, { StatusIcon } from "../components/ui/Icons";
+import { timeAgo } from "../lib/timeAgo";
+import { buildHeatmap } from "../lib/heatmap";
+import type { HeatmapData } from "../lib/heatmap";
 import { useAppStore } from "../store/useAppStore";
-import { getSession } from "../lib/db";
-import type { Session } from "../types/index";
+import {
+  getSession,
+  getSessionsByProject,
+  getFeaturesByProject,
+  getAllProjects,
+  putSession,
+} from "../lib/db";
+import type { Session, Feature, ChangedFile } from "../types/index";
 
-const container = {
-  hidden: { opacity: 0 },
-  show: { opacity: 1, transition: { staggerChildren: 0.08 } },
-};
-const item = { hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } };
+// ── Main page ─────────────────────────────────────────────────────────────────
 
 export function SessionDetailPage() {
-  const { selectedSessionId } = useAppStore();
+  const { selectedSessionId, activeProjectId, navigateTo } = useAppStore();
   const [session, setSession] = useState<Session | null>(null);
+  const [allSessions, setAllSessions] = useState<Session[]>([]);
+  const [features, setFeatures] = useState<Feature[]>([]);
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
 
   useEffect(() => {
-    if (!selectedSessionId) return;
+    getAllProjects().then(setProjects);
+  }, []);
+
+  const projectName = projects.find(p => p.id === activeProjectId)?.name ?? "your project";
+
+  // Load session (poll while analyzing)
+  useEffect(() => {
+    if (!selectedSessionId) {
+      setSession(null);
+      return;
+    }
     setSession(null);
     let misses = 0;
     const poll = setInterval(async () => {
@@ -36,60 +50,708 @@ export function SessionDetailPage() {
     return () => clearInterval(poll);
   }, [selectedSessionId]);
 
-  if (!selectedSessionId) {
-    return <div className="p-8 text-sm" style={{ color: "#71717a" }}>Select a session.</div>;
-  }
+  // Load all sessions for prev/next navigation
+  useEffect(() => {
+    if (!activeProjectId) return;
+    getSessionsByProject(activeProjectId).then(setAllSessions);
+  }, [activeProjectId]);
 
-  if (!session || session.status === "analyzing") {
+  // Load features for feature picker
+  useEffect(() => {
+    if (!activeProjectId) return;
+    getFeaturesByProject(activeProjectId).then(setFeatures);
+  }, [activeProjectId]);
+
+  if (!selectedSessionId) {
+    if (allSessions.length === 0 && activeProjectId) {
+      return <FirstRunMain projectName={projectName} />;
+    }
     return (
-      <div className="p-8 flex items-center gap-3" style={{ color: "#71717a" }}>
-        <Loader2 size={20} className="animate-spin" />
-        <span>Analyzing your session...</span>
+      <div className="page" style={{ display: "grid", placeItems: "center" }}>
+        <div style={{ textAlign: "center", color: "var(--text-mute)" }}>
+          <Icons.Brain size={32} stroke="var(--text-faint)" />
+          <div style={{ marginTop: 12 }}>Select a session from the sidebar.</div>
+        </div>
       </div>
     );
   }
 
-  return (
-    <div className="p-8">
-      <div className="mb-6">
-        <h1
-          className="text-xl font-bold truncate"
-          style={{ fontFamily: "Syne, sans-serif", color: "#e8e8e8" }}
-        >
-          {session.title}
-        </h1>
-        <div className="flex items-center gap-3 mt-1">
-          <span className="text-xs" style={{ color: "#71717a" }}>
-            {new Date(session.createdAt).toLocaleString("zh-TW")}
-          </span>
-          {session.commitHash && (
-            <span
-              className="flex items-center gap-1 text-xs"
-              style={{ color: "#71717a", fontFamily: "JetBrains Mono, monospace" }}
-            >
-              <GitCommit size={10} />
-              {session.commitHash.slice(0, 7)}
-            </span>
-          )}
-        </div>
-      </div>
+  if (!session || session.status === "analyzing") {
+    return <AnalyzingState />;
+  }
 
-      <motion.div
-        variants={container}
-        initial="hidden"
-        animate="show"
-        className="grid gap-4 lg:grid-cols-2"
-      >
-        <motion.div variants={item} className="lg:col-span-2">
-          <SummaryCard summary={session.summary} />
-        </motion.div>
-        <motion.div variants={item}>
-          <ChangedFilesCard files={session.changedFiles} />
-        </motion.div>
-        <motion.div variants={item}>
-          <RisksCard risks={session.risks} />
-        </motion.div>
-      </motion.div>
+  const idx = allSessions.findIndex((s) => s.id === session.id);
+  const prev = idx > 0 ? allSessions[idx - 1] : null;
+  const next = idx < allSessions.length - 1 ? allSessions[idx + 1] : null;
+
+  return (
+    <div className="page">
+      <SessionHeader
+        session={session}
+        prev={prev}
+        next={next}
+        allSessions={allSessions}
+        features={features}
+        onSelectSession={(id) => navigateTo("session-detail", { sessionId: id })}
+        onFeatureChange={(featureId) => {
+          const updated = { ...session, featureId: featureId ?? undefined };
+          setSession(updated);
+          putSession(updated);
+        }}
+      />
+      {session.status === "error" ? (
+        <ErrorState />
+      ) : session.summary ? (
+        <FullDetail session={session} />
+      ) : (
+        <NoAnalysisState />
+      )}
     </div>
   );
 }
+
+// ── First-run state ────────────────────────────────────────────────────────────
+
+function FirstRunMain({ projectName }: { projectName: string }) {
+  return (
+    <div className="page" style={{ display: "grid", placeItems: "center" }}>
+      <div className="firstrun-main">
+        <div className="firstrun-orb">
+          <Icons.Sparkle size={26} stroke="var(--accent)"/>
+        </div>
+        <h1 className="firstrun-h">Waiting for your first commit.</h1>
+        <p className="firstrun-d">
+          Hook installed. Repo connected. As soon as you commit something in{" "}
+          <strong style={{ color: "var(--text)", fontWeight: 500 }}>{projectName}</strong>,
+          this view fills up with the summary, file diff, and risk heatmap.
+        </p>
+        <div className="firstrun-checklist">
+          <div className="firstrun-step">
+            <Icons.Check size={11} stroke="var(--green)" sw={2.6}/>
+            <span>Repo connected</span>
+            <span style={{ marginLeft: "auto", fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--text-faint)" }}>
+              {projectName}
+            </span>
+          </div>
+          <div className="firstrun-step firstrun-step-waiting">
+            <span className="sb-firstrun-pulse" style={{ position: "static", display: "inline-block" }}></span>
+            <span>Waiting for first commit…</span>
+          </div>
+        </div>
+        <div className="firstrun-tip">
+          <Icons.Lightbulb size={12} stroke="var(--text-mute)"/>
+          <span>Tip: VibeScope only triggers on accepted changes. Just chatting with Claude won't show up here.</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Session header ─────────────────────────────────────────────────────────────
+
+function SessionHeader({
+  session,
+  prev,
+  next,
+  allSessions,
+  features,
+  onSelectSession,
+  onFeatureChange,
+}: {
+  session: Session;
+  prev: Session | null;
+  next: Session | null;
+  allSessions: Session[];
+  features: Feature[];
+  onSelectSession: (id: string) => void;
+  onFeatureChange: (featureId: string | null) => void;
+}) {
+  const idx = allSessions.findIndex((s) => s.id === session.id);
+
+  return (
+    <div className="sd-header">
+      <div className="sd-h-nav">
+        <button
+          className="sd-h-navbtn"
+          disabled={!prev}
+          onClick={() => prev && onSelectSession(prev.id)}
+          title={prev ? `Previous · ${prev.title}` : "No newer session"}
+        >
+          <Icons.Chevron size={12} style={{ transform: "rotate(90deg)" }} />
+          <span>Newer</span>
+        </button>
+        <button
+          className="sd-h-navbtn"
+          disabled={!next}
+          onClick={() => next && onSelectSession(next.id)}
+          title={next ? `Next · ${next.title}` : "No older session"}
+        >
+          <span>Older</span>
+          <Icons.Chevron size={12} style={{ transform: "rotate(-90deg)" }} />
+        </button>
+        {allSessions.length > 0 && (
+          <span className="sd-h-counter">
+            {idx + 1} of {allSessions.length}
+          </span>
+        )}
+      </div>
+
+      <h1 className="sd-h-title">{session.title}</h1>
+      <div className="sd-h-meta">
+        <span className="hash">{session.commitHash?.slice(0, 7) ?? "—"}</span>
+        <span className="dot"></span>
+        <span>{timeAgo(session.createdAt)}</span>
+        {/* TODO: session.duration not in data model yet */}
+        {/* TODO: session.turns not in data model yet */}
+        {/* TODO: session.tool not in data model yet */}
+        <span style={{ flex: 1 }}></span>
+        <FeaturePicker
+          session={session}
+          features={features}
+          onChange={onFeatureChange}
+        />
+      </div>
+    </div>
+  );
+}
+
+// ── Feature picker ─────────────────────────────────────────────────────────────
+
+function FeaturePicker({
+  session,
+  features,
+  onChange,
+}: {
+  session: Session;
+  features: Feature[];
+  onChange: (featureId: string | null) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const currentFeature = features.find((f) => f.id === session.featureId) ?? null;
+
+  useEffect(() => {
+    setOpen(false);
+  }, [session.id]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onClickOut = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node))
+        setOpen(false);
+    };
+    document.addEventListener("mousedown", onClickOut);
+    return () => document.removeEventListener("mousedown", onClickOut);
+  }, [open]);
+
+  const unsorted = !currentFeature;
+
+  return (
+    <div className="fpicker" ref={ref}>
+      <button
+        className={"pill " + (unsorted ? "pill-unsorted" : "")}
+        onClick={() => setOpen((v) => !v)}
+        title="Click to change feature"
+      >
+        {unsorted ? (
+          <>
+            <span
+              style={{
+                width: 6,
+                height: 6,
+                borderRadius: "50%",
+                background: "var(--text-mute)",
+              }}
+            ></span>
+            <span>Unsorted</span>
+          </>
+        ) : (
+          <span>{currentFeature.name}</span>
+        )}
+        <Icons.Chevron size={10} stroke="currentColor" />
+      </button>
+
+      {open && (
+        <div className="fpicker-menu" role="menu">
+          <div className="fpicker-section">Features</div>
+          {features.length === 0 && (
+            <div
+              style={{
+                padding: "6px 10px",
+                fontSize: 12,
+                color: "var(--text-mute)",
+              }}
+            >
+              No features yet. Create one in Feature Board.
+            </div>
+          )}
+          {features.map((f) => (
+            <button
+              key={f.id}
+              className="fpicker-item"
+              data-active={String(session.featureId === f.id)}
+              onClick={() => {
+                onChange(f.id);
+                setOpen(false);
+              }}
+            >
+              <span
+                className="fpicker-dot"
+                data-col={
+                  f.status === "shipped"
+                    ? "done"
+                    : f.status === "in_progress"
+                    ? "doing"
+                    : "todo"
+                }
+              ></span>
+              <span>{f.name}</span>
+              {session.featureId === f.id && (
+                <Icons.Check size={11} stroke="var(--accent)" sw={2.5} />
+              )}
+            </button>
+          ))}
+          <div className="fpicker-divider"></div>
+          {!unsorted && (
+            <button
+              className="fpicker-item"
+              style={{ color: "var(--text-mute)" }}
+              onClick={() => {
+                onChange(null);
+                setOpen(false);
+              }}
+            >
+              <span className="fpicker-dot" data-col="unsorted"></span>
+              <span>Move to Unsorted</span>
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Full detail grid ───────────────────────────────────────────────────────────
+
+function FullDetail({ session }: { session: Session }) {
+  const heatmap = buildHeatmap(session.changedFiles);
+  return (
+    <div className="sd-grid">
+      {/* Summary card — spans 2 columns */}
+      <div className="card span-2">
+        <div className="card-h">
+          <Icons.Brain size={13} />
+          <span className="title">Summary</span>
+          <span className="sub">AI generated</span>
+        </div>
+        <div className="card-body">
+          <div className="sd-summary">
+            <div className="lede">{session.summary}</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Changed files card */}
+      <div className="card">
+        <div className="card-h">
+          <Icons.Code size={13} />
+          <span className="title">Changed files</span>
+          <span className="sub">{session.changedFiles.length} files</span>
+        </div>
+        <div className="card-body" style={{ padding: 10 }}>
+          <ChangedFiles
+            files={session.changedFiles}
+            commitHash={session.commitHash}
+          />
+        </div>
+      </div>
+
+      {/* Risk radar card */}
+      <div className="card">
+        <div className="card-h">
+          <Icons.AlertTri size={13} />
+          <span className="title">Risk radar</span>
+          <span className="sub">file churn heatmap</span>
+        </div>
+        <div className="card-body">
+          <RiskHeatmap heatmap={heatmap} risks={session.risks} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Changed files list ─────────────────────────────────────────────────────────
+
+function ChangedFiles({
+  files,
+  commitHash: _commitHash,
+}: {
+  files: ChangedFile[];
+  commitHash?: string;
+}) {
+  const KindIcon = ({ kind }: { kind: string }) => {
+    if (kind === "created") return <Icons.FilePlus size={13} />;
+    if (kind === "deleted") return <Icons.FileMinus size={13} />;
+    return <Icons.FileEdit size={13} />;
+  };
+
+  // Map changeType to prototype's kind abbreviation for CSS
+  const kindAbbr = (t: string) =>
+    t === "created" ? "A" : t === "deleted" ? "D" : "M";
+
+  return (
+    <div className="cf-list">
+      {files.map((f, i) => {
+        const parts = f.path.split("/");
+        const fileName = parts.pop() ?? f.path;
+        const dir = parts.length > 0 ? parts.join("/") + "/" : "";
+        return (
+          <div key={i} className="cf-row" title={f.path}>
+            <span className="cf-icon" data-kind={kindAbbr(f.changeType)}>
+              <KindIcon kind={f.changeType} />
+            </span>
+            <span className="cf-path">
+              <span className="dir">{dir}</span>
+              {fileName}
+            </span>
+            <span className="cf-stats">
+              <span
+                style={{
+                  fontSize: 10,
+                  color: `var(--${
+                    f.riskLevel === "high"
+                      ? "red"
+                      : f.riskLevel === "medium"
+                      ? "amber"
+                      : "text-mute"
+                  })`,
+                  textTransform: "uppercase",
+                  fontWeight: 500,
+                }}
+              >
+                {f.riskLevel}
+              </span>
+            </span>
+          </div>
+        );
+      })}
+      {files.length === 0 && (
+        <div style={{ padding: "12px 6px", color: "var(--text-mute)", fontSize: 12 }}>
+          No files changed.
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Risk heatmap ───────────────────────────────────────────────────────────────
+
+function RiskHeatmap({
+  heatmap,
+  risks,
+}: {
+  heatmap: HeatmapData;
+  risks: Session["risks"];
+}) {
+  return (
+    <div className="heat">
+      {/* Risk summary note from heatmap */}
+      {heatmap.risk && (
+        <div className="risk-note" data-level={heatmap.risk.level}>
+          <div className="risk-note-h">
+            <Icons.Sparkle size={11} />
+            <span className="risk-note-headline">{heatmap.risk.headline}</span>
+            <span className="risk-note-level" data-level={heatmap.risk.level}>
+              {heatmap.risk.level} risk
+            </span>
+          </div>
+          <ul className="risk-note-list">
+            {heatmap.risk.notes.map((n, i) => (
+              <li key={i} data-kind={n.kind}>
+                <span className="risk-note-bullet">
+                  {n.kind === "warn" ? (
+                    <Icons.AlertTri size={10} sw={2} />
+                  ) : n.kind === "ok" ? (
+                    <Icons.Check size={10} sw={2.6} />
+                  ) : (
+                    <span
+                      style={{
+                        width: 5,
+                        height: 5,
+                        borderRadius: "50%",
+                        background: "currentColor",
+                      }}
+                    ></span>
+                  )}
+                </span>
+                <span>{n.text}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {/* Additional risks from session data */}
+      {risks.length > 0 && (
+        <>
+          <div
+            style={{
+              fontSize: 11,
+              color: "var(--text-mute)",
+              padding: "8px 0 4px",
+              fontWeight: 500,
+            }}
+          >
+            AI risk analysis
+          </div>
+          {risks.map((r, i) => (
+            <div
+              key={i}
+              style={{
+                padding: "6px 8px",
+                marginBottom: 4,
+                borderRadius: 5,
+                background:
+                  r.severity === "high"
+                    ? "color-mix(in oklab, var(--red) 8%, transparent)"
+                    : r.severity === "medium"
+                    ? "color-mix(in oklab, var(--amber) 8%, transparent)"
+                    : "var(--surface-2)",
+                border: `1px solid ${
+                  r.severity === "high"
+                    ? "color-mix(in oklab, var(--red) 20%, transparent)"
+                    : r.severity === "medium"
+                    ? "color-mix(in oklab, var(--amber) 20%, transparent)"
+                    : "var(--border)"
+                }`,
+                fontSize: 11.5,
+              }}
+            >
+              <div
+                style={{
+                  fontWeight: 500,
+                  color: "var(--text)",
+                  marginBottom: 2,
+                }}
+              >
+                {r.title}
+              </div>
+              <div style={{ color: "var(--text-mute)" }}>{r.reason}</div>
+            </div>
+          ))}
+        </>
+      )}
+
+      {/* Heatmap legend */}
+      <div className="heat-legend">
+        <span>cool</span>
+        <span className="heat-legend-bar"></span>
+        <span>hot</span>
+        <span style={{ marginLeft: "auto", color: "var(--text-faint)" }}>
+          by risk level
+        </span>
+      </div>
+
+      {/* File tree heatmap */}
+      <div className="heat-tree">
+        {heatmap.dirs.map((d) => (
+          <div key={d.name} className="heat-dir">
+            <div className="heat-dir-label">
+              <Icons.Folder size={11} />
+              <span>{d.name}</span>
+              <span className="count">{d.files.length}</span>
+            </div>
+            {d.files.map((f) => (
+              <div key={f.name} className="heat-row">
+                <div
+                  className="heat-cell"
+                  style={{
+                    color:
+                      f.weight > 0.55 ? "var(--accent-fg)" : "var(--text)",
+                  }}
+                  title={`${f.churn} — ${f.label}`}
+                >
+                  <span className="bg"></span>
+                  <span
+                    className="fill"
+                    style={{
+                      width: `${Math.max(6, f.weight * 100)}%`,
+                      opacity: 0.25 + f.weight * 0.75,
+                    }}
+                  ></span>
+                  <span className="name">{f.name}</span>
+                </div>
+                <span className="heat-meta">{f.churn}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+
+      {/* Stats footer */}
+      <div className="heat-summary">
+        <div className="heat-summary-stat">
+          <span className="v">{heatmap.stats.files}</span>
+          <span className="l">Files</span>
+        </div>
+        <div className="heat-summary-stat">
+          <span className="v" style={{ color: "var(--green)" }}>
+            +{heatmap.stats.added}
+          </span>
+          <span className="l">Added</span>
+        </div>
+        <div className="heat-summary-stat">
+          <span className="v" style={{ color: "var(--red)" }}>
+            −{heatmap.stats.removed}
+          </span>
+          <span className="l">Removed</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── State variants ─────────────────────────────────────────────────────────────
+
+function AnalyzingState() {
+  return (
+    <div className="page">
+      <div className="sd-grid">
+        <div className="card span-2">
+          <div className="card-h">
+            <span
+              className="title"
+              style={{ display: "flex", alignItems: "center", gap: 8 }}
+            >
+              <span className="sb-spin" style={{ width: 10, height: 10 }}></span>
+              <span>Analyzing this session…</span>
+            </span>
+          </div>
+          <div className="card-body">
+            <div
+              style={{ padding: 20, color: "var(--text-mute)", fontSize: 13 }}
+            >
+              Claude is summarizing this commit. This usually takes 10–30
+              seconds.
+            </div>
+          </div>
+        </div>
+
+        {/* Skeleton cards */}
+        <div className="card">
+          <div className="card-h">
+            <Icons.Code size={13} />
+            <span className="title">Changed files</span>
+          </div>
+          <div className="card-body" style={{ padding: 10 }}>
+            {[78, 60, 88, 50, 72].map((w, i) => (
+              <div key={i} className="cf-row" style={{ padding: "8px 6px" }}>
+                <span
+                  className="sk-block"
+                  style={{ width: 14, height: 14 }}
+                ></span>
+                <span
+                  className="sk-block"
+                  style={{ height: 12, width: `${w}%`, marginLeft: 4 }}
+                ></span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-h">
+            <Icons.AlertTri size={13} />
+            <span className="title">Risk radar</span>
+          </div>
+          <div className="card-body">
+            {[40, 80, 30, 65, 50].map((w, i) => (
+              <div
+                key={i}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 56px",
+                  gap: 10,
+                  alignItems: "center",
+                  marginBottom: 8,
+                }}
+              >
+                <span
+                  className="sk-block"
+                  style={{ height: 22, borderRadius: 4, width: "100%" }}
+                ></span>
+                <span
+                  className="sk-block"
+                  style={{ height: 10, width: 40 }}
+                ></span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ErrorState() {
+  return (
+    <div className="card">
+      <div className="card-body" style={{ padding: "36px 32px" }}>
+        <div className="sd-error">
+          <div className="sd-error-icon">
+            <Icons.AlertTri size={20} />
+          </div>
+          <div className="sd-error-title">Analysis failed</div>
+          <div className="sd-error-msg">
+            Something went wrong while analysing this session.
+          </div>
+          <div className="sd-error-actions">
+            <button className="btn" data-variant="ghost">
+              View raw diff
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NoAnalysisState() {
+  return (
+    <div className="card">
+      <div
+        className="card-body"
+        style={{ padding: "60px 40px", textAlign: "center" }}
+      >
+        <div className="sd-empty-icon">
+          <Icons.Brain size={20} />
+        </div>
+        <div
+          style={{
+            fontSize: 15,
+            fontWeight: 500,
+            color: "var(--text)",
+            marginBottom: 6,
+          }}
+        >
+          No analysis yet
+        </div>
+        <div
+          style={{
+            fontSize: 13,
+            color: "var(--text-mute)",
+            maxWidth: 380,
+            margin: "0 auto",
+            lineHeight: 1.55,
+          }}
+        >
+          This session predates the current hook version.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Re-export StatusIcon so it's available if needed by parent
+export { StatusIcon };

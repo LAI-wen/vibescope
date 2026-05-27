@@ -1,24 +1,36 @@
-import { useState, useEffect } from "react";
-import { Plus, Activity, LayoutGrid, ShieldAlert, Settings, Circle } from "lucide-react";
-import { SessionCard } from "../session/SessionCard";
+import { useState, useEffect, useMemo, useRef } from "react";
+import Icons, { StatusIcon } from "../ui/Icons";
+import { timeAgo } from "../../lib/timeAgo";
 import { useAppStore } from "../../store/useAppStore";
-import { getAllProjects, getSessionsByProject, putProject } from "../../lib/db";
-import { cn } from "../../lib/cn";
+import { getAllProjects, getSessionsByProject, getErrorsByProject, putProject } from "../../lib/db";
 import { nanoid } from "nanoid";
-import type { Project, Session, AppView } from "../../types/index";
+import type { Project, Session, ErrorItem } from "../../types/index";
 
-const navItems: { icon: React.ElementType; label: string; view: AppView }[] = [
-  { icon: LayoutGrid, label: "Features", view: "feature-board" },
-  { icon: ShieldAlert, label: "Errors", view: "error-radar" },
-  { icon: Settings, label: "Settings", view: "settings" },
-];
+function projectColor(name: string): string {
+  const colors = ["#5e6ad2", "#7c3aed", "#06b6d4", "#22c55e", "#f97316", "#ef4444"];
+  let hash = 0;
+  for (const c of name) hash = (hash * 31 + c.charCodeAt(0)) & 0xffffffff;
+  return colors[Math.abs(hash) % colors.length];
+}
 
 export function LeftSidebar() {
-  const { currentView, activeProjectId, selectedSessionId, navigateTo, setActiveProjectId } =
-    useAppStore();
+  const {
+    currentView,
+    activeProjectId,
+    selectedSessionId,
+    setActiveProjectId,
+    navigateTo,
+    pendingDeleteId,
+    setPendingDeleteId,
+  } = useAppStore();
+
   const [projects, setProjects] = useState<Project[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [errors, setErrors] = useState<ErrorItem[]>([]);
+  const [query, setQuery] = useState("");
+  const [projOpen, setProjOpen] = useState(false);
 
+  // Load projects on mount
   useEffect(() => {
     getAllProjects().then((ps) => {
       setProjects(ps);
@@ -28,15 +40,57 @@ export function LeftSidebar() {
     });
   }, []);
 
+  // Refresh sessions + errors when activeProjectId changes
   useEffect(() => {
     if (!activeProjectId) return;
-    const refresh = () => getSessionsByProject(activeProjectId).then(setSessions);
+    const refresh = () =>
+      Promise.all([
+        getSessionsByProject(activeProjectId),
+        getErrorsByProject(activeProjectId),
+      ]).then(([sess, errs]) => {
+        setSessions(sess);
+        setErrors(errs);
+      });
     refresh();
     const interval = setInterval(refresh, 2000);
     return () => clearInterval(interval);
   }, [activeProjectId]);
 
-  async function handleNewProject() {
+  // Click-outside for project switcher
+  const projRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!projOpen) return;
+    const onClickOut = (e: MouseEvent) => {
+      if (projRef.current && !projRef.current.contains(e.target as Node)) {
+        setProjOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onClickOut);
+    return () => document.removeEventListener("mousedown", onClickOut);
+  }, [projOpen]);
+
+  // Computed stats
+  const now = Date.now();
+  const recent = sessions.filter(
+    (s) => now - new Date(s.createdAt).getTime() < 86_400_000
+  ).length;
+  const openErrors = errors.filter((e) => e.status === "open").length;
+  const unsorted = sessions.filter((s) => !s.featureId).length;
+  const currentProject =
+    projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
+
+  // Filtered sessions (search)
+  const filtered = useMemo(() => {
+    if (!query.trim()) return sessions;
+    const q = query.toLowerCase();
+    return sessions.filter(
+      (s) =>
+        s.title.toLowerCase().includes(q) ||
+        (s.commitHash ?? "").toLowerCase().includes(q)
+    );
+  }, [query, sessions]);
+
+  async function handleAddProject() {
     const name = prompt("Project name:");
     if (!name) return;
     const project: Project = {
@@ -48,111 +102,288 @@ export function LeftSidebar() {
     await putProject(project);
     setProjects((ps) => [...ps, project]);
     setActiveProjectId(project.id);
+    setProjOpen(false);
   }
 
   return (
-    <aside
-      className="w-[220px] shrink-0 flex flex-col h-screen"
-      style={{
-        borderRight: "1px solid rgba(255,255,255,0.07)",
-        background: "rgba(255,255,255,0.015)",
-      }}
-    >
-      {/* Logo */}
-      <div className="p-4" style={{ borderBottom: "1px solid rgba(255,255,255,0.07)" }}>
-        <div className="flex items-center gap-2 mb-3">
-          <Activity size={16} style={{ color: "#00e5cc" }} />
+    <aside className="sidebar">
+      <div className="sb-top">
+        {/* Brand */}
+        <div className="sb-brand">
+          <div className="sb-brand-mark">
+            <Icons.Logo size={12} />
+          </div>
+          <span className="sb-brand-name">VibeScope</span>
           <span
-            className="font-bold text-sm tracking-tight"
-            style={{ fontFamily: "Syne, sans-serif", color: "#e8e8e8" }}
-          >
-            VibeScope
-          </span>
-          <Circle
-            size={6}
-            className="ml-auto"
-            style={{
-              color: activeProjectId ? "#00e5cc" : "#3f3f46",
-              fill: "currentColor",
-            }}
-          />
+            className="sb-brand-dot"
+            title={activeProjectId ? "Hook running" : "Waiting for first commit"}
+            style={{ background: activeProjectId ? "var(--green)" : "var(--amber)" }}
+          ></span>
         </div>
 
         {/* Project switcher */}
-        <select
-          value={activeProjectId ?? ""}
-          onChange={(e) => setActiveProjectId(e.target.value || null)}
-          className="w-full text-xs rounded-lg px-2 py-1.5 appearance-none mb-2"
-          style={{
-            background: "rgba(255,255,255,0.05)",
-            border: "1px solid rgba(255,255,255,0.1)",
-            color: "#e8e8e8",
-          }}
-        >
-          {projects.length === 0 && <option value="">No projects</option>}
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+        <div className="sb-proj-wrap" ref={projRef}>
+          <button className="sb-proj" onClick={() => setProjOpen((v) => !v)}>
+            {currentProject ? (
+              <>
+                <div
+                  className="sb-proj-icon"
+                  style={{ background: projectColor(currentProject.name), color: "#fff" }}
+                >
+                  {currentProject.name[0].toUpperCase()}
+                </div>
+                <span className="sb-proj-name">{currentProject.name}</span>
+              </>
+            ) : (
+              <>
+                <div
+                  className="sb-proj-icon"
+                  style={{ background: "var(--surface-2)", color: "var(--text-mute)" }}
+                >
+                  ?
+                </div>
+                <span className="sb-proj-name">No project</span>
+              </>
+            )}
+            <Icons.Chevron size={12} />
+          </button>
 
+          {projOpen && (
+            <div className="sb-proj-menu">
+              <div className="sb-proj-section">Projects</div>
+              {projects.map((p) => (
+                <button
+                  key={p.id}
+                  className="sb-proj-item"
+                  data-active={String(p.id === activeProjectId)}
+                  onClick={() => {
+                    setActiveProjectId(p.id);
+                    setProjOpen(false);
+                  }}
+                >
+                  <div
+                    className="sb-proj-icon"
+                    style={{ background: projectColor(p.name), color: "#fff" }}
+                  >
+                    {p.name[0].toUpperCase()}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: 12.5,
+                        color: "var(--text)",
+                        fontWeight: 500,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                      }}
+                    >
+                      {p.name}
+                    </div>
+                    <div style={{ fontSize: 10.5, color: "var(--text-mute)" }}>
+                      {p.defaultBranch}
+                    </div>
+                  </div>
+                  {p.id === activeProjectId && (
+                    <Icons.Check size={11} stroke="var(--accent)" sw={2.5} />
+                  )}
+                </button>
+              ))}
+              <div className="fpicker-divider"></div>
+              <button
+                className="sb-proj-item"
+                style={{ color: "var(--text-mute)" }}
+                onClick={handleAddProject}
+              >
+                <div
+                  className="sb-proj-icon"
+                  style={{ background: "var(--surface-2)", color: "var(--text-mute)" }}
+                >
+                  <Icons.Plus size={11} />
+                </div>
+                <span>Add project…</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Stats */}
+        <div className="sb-today">
+          <div className="sb-today-row">
+            <span className="sb-today-l">Past 24h</span>
+            <span className="sb-today-r">{recent}</span>
+          </div>
+          <div className="sb-today-row">
+            <span className="sb-today-l">Open errors</span>
+            <span
+              className="sb-today-r"
+              style={{ color: openErrors > 0 ? "var(--red)" : "var(--text-mute)" }}
+            >
+              {openErrors}
+            </span>
+          </div>
+          {unsorted > 0 && (
+            <div className="sb-today-row">
+              <span className="sb-today-l">Unsorted</span>
+              <span className="sb-today-r" style={{ color: "var(--amber)" }}>
+                {unsorted}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Set up hook button */}
         <button
-          onClick={() => navigateTo("new-session")}
-          className="w-full flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all"
-          style={{
-            background: currentView === "new-session" ? "#00e5cc" : "rgba(255,255,255,0.05)",
-            border: "1px solid rgba(255,255,255,0.08)",
-            color: currentView === "new-session" ? "#000" : "#71717a",
-          }}
+          className="sb-newsession"
+          onClick={() => navigateTo("settings")}
+          title="Set up the hook to capture sessions automatically"
         >
-          <Plus size={12} />
-          New Session
+          <Icons.Plus size={12} />
+          <span>Set up hook</span>
         </button>
+      </div>
+
+      {/* Search */}
+      <div className="sb-search">
+        <Icons.Search size={12} />
+        <input
+          type="text"
+          placeholder="Search sessions…"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {query && (
+          <button className="sb-search-x" onClick={() => setQuery("")} title="Clear">
+            ×
+          </button>
+        )}
+      </div>
+
+      {/* Section header */}
+      <div className="sb-section-h">
+        <span>Sessions</span>
+        <span className="count">
+          {filtered.length}
+          {filtered.length !== sessions.length ? `/${sessions.length}` : ""}
+        </span>
       </div>
 
       {/* Session list */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
-        {sessions.length === 0 && (
-          <p className="text-xs px-2 py-4 text-center" style={{ color: "#3f3f46" }}>
-            No sessions yet.
-          </p>
+      <div className="sb-list">
+        {sessions.length === 0 && activeProjectId ? (
+          <div className="sb-firstrun">
+            <span className="sb-firstrun-pulse"></span>
+            <div className="sb-firstrun-t">Waiting for your first commit…</div>
+            <div className="sb-firstrun-d">
+              Ask Claude Code to do something in{" "}
+              <strong style={{ color: "var(--text)" }}>
+                {currentProject?.name ?? "your project"}
+              </strong>
+              . VibeScope picks it up automatically.
+            </div>
+          </div>
+        ) : filtered.length === 0 && query ? (
+          <div className="sb-empty">
+            <span>No matches</span>
+          </div>
+        ) : (
+          filtered.map((s) => (
+            <div
+              key={s.id}
+              className="sb-card"
+              data-active={String(
+                currentView === "session-detail" && selectedSessionId === s.id
+              )}
+              data-status={s.status}
+              onClick={() => navigateTo("session-detail", { sessionId: s.id })}
+            >
+              <button
+                className="sb-card-kebab"
+                title="Delete session"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPendingDeleteId(s.id);
+                }}
+              >
+                <Icons.Trash size={11} />
+              </button>
+              <div className="sb-card-title">{s.title}</div>
+              <div className="sb-card-meta">
+                <StatusIcon status={s.status} size={7} />
+                <span className="sb-card-hash">
+                  {(s.commitHash ?? "").slice(0, 7)}
+                </span>
+                <span className="dot"></span>
+                <span>{timeAgo(s.createdAt)}</span>
+              </div>
+              <div className="sb-card-foot">
+                <span className={"sb-tag " + (s.featureId ? "" : "sb-tag-unsorted")}>
+                  {s.featureId ? (
+                    s.featureId.slice(0, 12)
+                  ) : (
+                    <>
+                      <span
+                        style={{
+                          width: 5,
+                          height: 5,
+                          borderRadius: "50%",
+                          background: "currentColor",
+                          opacity: 0.7,
+                          marginRight: 1,
+                        }}
+                      ></span>
+                      Unsorted
+                    </>
+                  )}
+                </span>
+                {s.status === "analyzing" && (
+                  <span className="sb-card-status-text">Analyzing…</span>
+                )}
+                {s.status === "error" && (
+                  <span
+                    className="sb-card-status-text"
+                    style={{ color: "var(--red)" }}
+                  >
+                    Analysis failed
+                  </span>
+                )}
+              </div>
+            </div>
+          ))
         )}
-        {sessions.map((session) => (
-          <SessionCard
-            key={session.id}
-            session={session}
-            isSelected={currentView === "session-detail" && selectedSessionId === session.id}
-            onClick={() => navigateTo("session-detail", { sessionId: session.id })}
-          />
-        ))}
       </div>
 
-      {/* Bottom nav */}
-      <div className="p-2 space-y-0.5" style={{ borderTop: "1px solid rgba(255,255,255,0.07)" }}>
-        {navItems.map(({ icon: Icon, label, view }) => (
-          <button
-            key={view}
-            onClick={() => navigateTo(view)}
-            className={cn("w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs transition-all")}
-            style={
-              currentView === view
-                ? { background: "#00e5cc", color: "#000" }
-                : { color: "#71717a" }
-            }
-          >
-            <Icon size={14} />
-            {label}
-          </button>
-        ))}
-        <button
-          onClick={handleNewProject}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs transition-all"
-          style={{ color: "#3f3f46" }}
+      {/* Bottom navigation */}
+      <div className="sb-bottom">
+        <div
+          className="sb-navitem"
+          data-active={String(currentView === "feature-board")}
+          onClick={() => navigateTo("feature-board")}
         >
-          <Plus size={14} />
-          Add Project
-        </button>
+          <Icons.Trello size={14} />
+          <span>Features</span>
+        </div>
+        <div
+          className="sb-navitem"
+          data-active={String(currentView === "error-radar")}
+          onClick={() => navigateTo("error-radar")}
+        >
+          <Icons.AlertTri size={14} />
+          <span>Error Radar</span>
+          {openErrors > 0 && (
+            <span className="badge" style={{ color: "var(--red)" }}>
+              {openErrors}
+            </span>
+          )}
+        </div>
+        <div
+          className="sb-navitem"
+          data-active={String(currentView === "settings")}
+          onClick={() => navigateTo("settings")}
+        >
+          <Icons.Settings size={14} />
+          <span>Settings</span>
+        </div>
       </div>
     </aside>
   );

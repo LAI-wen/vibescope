@@ -4,3 +4,8 @@ dist
 .env.local
 .DS_Store
 *.log
+vibescope-ui-redesign.png
+vibescope-main.png
+.playwright-mcp/
+public/01/
+01/

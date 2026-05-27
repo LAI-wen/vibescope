@@ -76,7 +76,6 @@ export type ErrorItem = {
 
 export type AppView =
   | "session-detail"
-  | "new-session"
   | "feature-board"
   | "error-radar"
   | "settings";
