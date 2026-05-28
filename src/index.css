@@ -1003,6 +1003,7 @@ button { font: inherit; color: inherit; }
   cursor: default;
   transition: background 80ms;
 }
+.cf-row[data-expandable="true"] { cursor: pointer; }
 .cf-row:hover { background: var(--hover); }
 .cf-icon { color: var(--text-mute); }
 .cf-icon[data-kind="A"] { color: var(--green); }
@@ -1027,6 +1028,47 @@ button { font: inherit; color: inherit; }
 }
 .cf-stats .add { color: var(--green); }
 .cf-stats .del { color: var(--red); }
+
+/* Diff viewer */
+.diff-block {
+  margin: 0 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  overflow: auto;
+  max-height: 320px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  background: var(--bg-elev);
+}
+.diff-loading,
+.diff-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  color: var(--text-mute);
+}
+.diff-error { color: var(--red); }
+.diff-line {
+  display: block;
+  padding: 0 10px;
+  white-space: pre;
+  color: var(--text-dim);
+}
+.diff-line[data-k="+"] {
+  background: color-mix(in oklab, var(--green) 10%, transparent);
+  color: var(--green);
+}
+.diff-line[data-k="-"] {
+  background: color-mix(in oklab, var(--red) 10%, transparent);
+  color: color-mix(in oklab, var(--red) 80%, var(--text));
+}
+.diff-line[data-k="@@"] {
+  color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 7%, transparent);
+}
+.diff-line[data-k="meta"] { color: var(--text-faint); }
 
 /* Risk Heatmap */
 .heat {

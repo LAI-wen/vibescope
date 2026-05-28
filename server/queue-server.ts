@@ -217,6 +217,35 @@ app.post("/api/notify-os", express.json(), (req, res) => {
   res.json({ ok: true });
 });
 
+app.get("/api/diff", async (req, res) => {
+  const { projectDir, commitHash, file } = req.query as {
+    projectDir?: string;
+    commitHash?: string;
+    file?: string;
+  };
+  if (!projectDir || !commitHash || !file) {
+    res.status(400).json({ error: "projectDir, commitHash and file required" });
+    return;
+  }
+  if (!fs.existsSync(projectDir)) {
+    res.status(400).json({ error: "projectDir does not exist" });
+    return;
+  }
+  try {
+    const result = await runCommand("git", [
+      "-C", projectDir,
+      "show", "--format=", "--patch", commitHash, "--", file,
+    ]);
+    if (result.code !== 0) {
+      res.status(500).json({ error: result.stderr.trim() || "git show failed" });
+      return;
+    }
+    res.json({ diff: result.stdout });
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : "diff failed" });
+  }
+});
+
 app.delete("/api/queue/:file", (req, res) => {
   const resolved = path.resolve(QUEUE_DIR, req.params.file);
   if (!resolved.startsWith(QUEUE_DIR + path.sep)) {
