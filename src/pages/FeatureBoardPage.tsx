@@ -7,6 +7,7 @@ import {
   getSessionsByProject,
   putFeature,
   putSession,
+  deleteFeature,
 } from "../lib/db";
 import { timeAgo } from "../lib/timeAgo";
 import type { Feature, Session, FeatureStatus } from "../types/index";
@@ -93,7 +94,11 @@ export function FeatureBoardPage() {
       if (drag.from === dropTarget.col && srcIdx < dropTarget.beforeIndex) {
         insertAt = dropTarget.beforeIndex - 1;
       }
-      const updatedFeature: Feature = { ...moved, status: dropTarget.col };
+      const updatedFeature: Feature = {
+        ...moved,
+        status: dropTarget.col,
+        ...(dropTarget.col === "shipped" && !moved.shippedAt ? { shippedAt: new Date().toISOString() } : {}),
+      };
       dstList.splice(insertAt, 0, updatedFeature);
 
       // Persist asynchronously
@@ -112,6 +117,19 @@ export function FeatureBoardPage() {
 
   // ── Selected feature (drives detail strip) ────────────
   const [selectedFeatureId, setSelectedFeatureId] = useState<string | null>(null);
+  const [confirmDeleteFeatureId, setConfirmDeleteFeatureId] = useState<string | null>(null);
+
+  async function handleDeleteFeature(featureId: string) {
+    const toUnassign = sessions.filter((s) => s.featureId === featureId);
+    await Promise.all([
+      deleteFeature(featureId),
+      ...toUnassign.map((s) => putSession({ ...s, featureId: undefined })),
+    ]);
+    setSessions((ss) => ss.map((s) => s.featureId === featureId ? { ...s, featureId: undefined } : s));
+    setFeatures((fs) => fs.filter((f) => f.id !== featureId));
+    setSelectedFeatureId(null);
+    setConfirmDeleteFeatureId(null);
+  }
 
   // ── Add feature ───────────────────────────────────────
   const [addingFeature, setAddingFeature] = useState(false);
@@ -314,7 +332,25 @@ export function FeatureBoardPage() {
           <div className="fb-strip">
             <div className="fb-strip-header">
               <span className="fb-strip-header-name">{feature.name}</span>
-              <button className="btn" onClick={() => setSelectedFeatureId(null)}>× Close</button>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                {confirmDeleteFeatureId === feature.id ? (
+                  <>
+                    <span style={{ fontSize: 11, color: "var(--text-mute)" }}>Delete feature?</span>
+                    <button className="btn" onClick={() => setConfirmDeleteFeatureId(null)}>Cancel</button>
+                    <button className="btn" data-variant="danger" onClick={() => handleDeleteFeature(feature.id)}>
+                      Delete
+                    </button>
+                  </>
+                ) : (
+                  <button className="btn" data-variant="ghost"
+                    onClick={() => setConfirmDeleteFeatureId(feature.id)}
+                    style={{ color: "var(--text-mute)" }}
+                  >
+                    <Icons.Trash size={11} /> Delete
+                  </button>
+                )}
+                <button className="btn" onClick={() => { setSelectedFeatureId(null); setConfirmDeleteFeatureId(null); }}>× Close</button>
+              </div>
             </div>
             <div className="fb-strip-sessions-only">
               <div className="fb-strip-section-h">Sessions</div>

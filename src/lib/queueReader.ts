@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid";
 import { putSession, getAllProjects } from "./db";
 import { QUEUE_SERVER } from "./config";
+import { useAppStore } from "../store/useAppStore";
 import type { Feature, Session } from "../types/index";
 
 export function syncFeatures(features: Feature[]): void {
@@ -9,6 +10,26 @@ export function syncFeatures(features: Feature[]): void {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(features),
   }).catch(() => {/* best-effort */});
+}
+
+type RawAnalysis = {
+  featureId: string | null;
+  featureGuess?: string | null;
+  summary: string;
+  changedFiles: Session["changedFiles"];
+  risks: Session["risks"];
+  nextSteps: Array<{ text: string }>;
+};
+
+function isValidAnalysis(obj: unknown): obj is RawAnalysis {
+  if (!obj || typeof obj !== "object") return false;
+  const a = obj as Record<string, unknown>;
+  return (
+    typeof a.summary === "string" &&
+    Array.isArray(a.changedFiles) &&
+    Array.isArray(a.risks) &&
+    Array.isArray(a.nextSteps)
+  );
 }
 
 type QueueItem = {
@@ -50,12 +71,14 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
   if (items.length === 0) return 0;
 
   let processed = 0;
+  let failed = 0;
   const newSessions: Session[] = [];
 
   for (const { file, data } of items) {
     try {
-      const isPending = data.status === "pending" || !data.analysis;
-      const analysis = data.analysis;
+      const rawAnalysis = data.analysis;
+      const analysis: RawAnalysis | undefined = isValidAnalysis(rawAnalysis) ? rawAnalysis : undefined;
+      const isPending = data.status === "pending" || !analysis;
       // Match commit's projectDir to a project's repoPath; fall back to activeProjectId
       const matchedProject = allProjects.find(
         (p) => p.repoPath && data.projectDir &&
@@ -63,10 +86,12 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
       );
       const resolvedProjectId = matchedProject?.id ?? activeProjectId;
       if (!resolvedProjectId) {
-        // No project to assign — delete to prevent queue clog, will reappear if user adds the project
         await fetch(`${QUEUE_SERVER}/api/queue/${encodeURIComponent(file)}`, { method: "DELETE" }).catch(() => {});
         continue;
       }
+      const analysisNote = !analysis && rawAnalysis
+        ? "Analysis output was malformed — check ~/.vibescope/hook.log"
+        : data.analysisNote;
       const session: Session = {
         id: data.commitHash,
         projectId: resolvedProjectId,
@@ -86,18 +111,26 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
         })) ?? [],
         status: isPending ? "pending" : "done",
         createdAt: data.createdAt,
-        analysisNote: data.analysisNote,
+        analysisNote,
       };
       await putSession(session);
       newSessions.push(session);
       processed++;
-      // Only delete from queue after confirmed IDB write
       await fetch(`${QUEUE_SERVER}/api/queue/${encodeURIComponent(file)}`, {
         method: "DELETE",
-      }).catch(() => {/* best-effort — re-processed next cycle, idempotent via commitHash */});
+      }).catch(() => {});
     } catch {
-      // skip malformed item — leave in queue for retry
+      failed++;
+      // leave in queue for retry next cycle
     }
+  }
+
+  if (failed > 0) {
+    useAppStore.getState().setToast({
+      title: "Queue processing error",
+      body: `${failed} session${failed > 1 ? "s" : ""} failed — check ~/.vibescope/hook.log`,
+      sessionId: null,
+    });
   }
 
   // Send macOS notification for each new session

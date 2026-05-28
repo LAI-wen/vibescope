@@ -57,8 +57,19 @@ function getDb() {
 
 type DbStore = "projects" | "features" | "sessions" | "errors";
 
+let _pendingStores: Set<DbStore> | null = null;
 function notifyChange(store: DbStore) {
-  window.dispatchEvent(new CustomEvent("vs-db-changed", { detail: { store } }));
+  if (!_pendingStores) {
+    _pendingStores = new Set();
+    queueMicrotask(() => {
+      const stores = _pendingStores!;
+      _pendingStores = null;
+      for (const s of stores) {
+        window.dispatchEvent(new CustomEvent("vs-db-changed", { detail: { store: s } }));
+      }
+    });
+  }
+  _pendingStores.add(store);
 }
 
 export async function getAllProjects(): Promise<Project[]> {
@@ -72,7 +83,19 @@ export async function putProject(project: Project): Promise<void> {
 }
 export async function deleteProject(id: string): Promise<void> {
   const db = await getDb();
-  await db.delete("projects", id);
+  const [features, sessions, errors] = await Promise.all([
+    db.getAllFromIndex("features", "by-project", id),
+    db.getAllFromIndex("sessions", "by-project", id),
+    db.getAllFromIndex("errors", "by-project", id),
+  ]);
+  const tx = db.transaction(["projects", "features", "sessions", "errors"], "readwrite");
+  await Promise.all([
+    tx.objectStore("projects").delete(id),
+    ...features.map((f) => tx.objectStore("features").delete(f.id)),
+    ...sessions.map((s) => tx.objectStore("sessions").delete(s.id)),
+    ...errors.map((e) => tx.objectStore("errors").delete(e.id)),
+    tx.done,
+  ]);
   notifyChange("projects");
 }
 
