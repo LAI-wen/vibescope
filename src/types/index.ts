@@ -13,19 +13,19 @@ export type Project = {
   createdAt: string;
 };
 
-export type FeatureTask = {
-  id: string;
-  text: string;
-  done: boolean;
-};
-
 export type Feature = {
   id: string;
   projectId: string;
   name: string;
   status: FeatureStatus;
   createdAt: string;
-  tasks?: FeatureTask[];
+};
+
+export type MyTask = {
+  id: string;
+  text: string;
+  done: boolean;
+  fromAI: boolean;
 };
 
 export type ChangedFile = {
@@ -68,6 +68,8 @@ export type Session = {
   changedFiles: ChangedFile[];
   risks: RiskItem[];
   nextSteps: NextStep[];
+  myNote?: string;
+  myTasks?: MyTask[];
   status: SessionStatus;
   createdAt: string;
   analysisNote?: string;

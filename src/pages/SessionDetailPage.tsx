@@ -12,7 +12,7 @@ import {
   putSession,
 } from "../lib/db";
 import { QUEUE_SERVER } from "../lib/config";
-import type { Session, Feature, ChangedFile } from "../types/index";
+import type { Session, Feature, ChangedFile, MyTask } from "../types/index";
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 
@@ -165,7 +165,13 @@ export function SessionDetailPage() {
       {session.status === "error" ? (
         <ErrorState />
       ) : session.summary ? (
-        <FullDetail session={session} />
+        <FullDetail
+          session={session}
+          onSessionUpdate={(updated) => {
+            setSession(updated);
+            putSession(updated);
+          }}
+        />
       ) : (
         <NoAnalysisState />
       )}
@@ -442,12 +448,145 @@ function FeaturePicker({
   );
 }
 
+// ── My Take ───────────────────────────────────────────────────────────────────
+
+function MyTake({
+  session,
+  onUpdate,
+}: {
+  session: Session;
+  onUpdate: (updated: Session) => void;
+}) {
+  const [note, setNote] = useState(session.myNote ?? "");
+  const [newItem, setNewItem] = useState("");
+  const [open, setOpen] = useState(!!(session.myNote || (session.myTasks?.length ?? 0) > 0));
+
+  function saveNote() {
+    const trimmed = note.trim() || undefined;
+    if (trimmed === session.myNote) return;
+    onUpdate({ ...session, myNote: trimmed });
+  }
+
+  function addFromAI(step: { id: string; text: string }) {
+    const already = (session.myTasks ?? []).some((t) => t.text === step.text);
+    if (already) return;
+    const task: MyTask = { id: crypto.randomUUID(), text: step.text, done: false, fromAI: true };
+    onUpdate({ ...session, myTasks: [...(session.myTasks ?? []), task] });
+  }
+
+  function addOwn(text: string) {
+    const task: MyTask = { id: crypto.randomUUID(), text, done: false, fromAI: false };
+    onUpdate({ ...session, myTasks: [...(session.myTasks ?? []), task] });
+  }
+
+  function toggleTask(id: string) {
+    onUpdate({
+      ...session,
+      myTasks: (session.myTasks ?? []).map((t) => (t.id === id ? { ...t, done: !t.done } : t)),
+    });
+  }
+
+  function deleteTask(id: string) {
+    onUpdate({ ...session, myTasks: (session.myTasks ?? []).filter((t) => t.id !== id) });
+  }
+
+  if (!open) {
+    return (
+      <div
+        className="card span-2 my-take-invite"
+        onClick={() => setOpen(true)}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => e.key === "Enter" && setOpen(true)}
+      >
+        <Icons.Edit size={13} stroke="var(--text-mute)" />
+        <span className="my-take-invite-text">What do you actually think about this?</span>
+        <span className="my-take-invite-sub">Your decisions, not the AI's suggestions</span>
+      </div>
+    );
+  }
+
+  const aiAddedTexts = new Set((session.myTasks ?? []).filter((t) => t.fromAI).map((t) => t.text));
+
+  return (
+    <div className="card span-2 my-take">
+      <div className="card-h">
+        <Icons.Edit size={13} />
+        <span className="title">My Take</span>
+        <span className="sub">your decisions</span>
+      </div>
+      <div className="card-body my-take-body">
+        <textarea
+          className="my-take-note"
+          placeholder="What I'm thinking…"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          onBlur={saveNote}
+        />
+
+        {session.nextSteps.length > 0 && (
+          <div className="my-take-section">
+            <div className="my-take-section-h">From AI — pick what matters</div>
+            {session.nextSteps.map((step) => (
+              <div key={step.id} className="my-take-ai-row">
+                <span className="my-take-ai-text">{step.text}</span>
+                {aiAddedTexts.has(step.text) ? (
+                  <span className="my-take-ai-added">✓ Added</span>
+                ) : (
+                  <button className="btn" onClick={() => addFromAI(step)}>+ Add</button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {(session.myTasks ?? []).length > 0 && (
+          <div className="my-take-section">
+            <div className="my-take-section-h">My action items</div>
+            {(session.myTasks ?? []).map((t) => (
+              <div key={t.id} className="my-take-task-row">
+                <input type="checkbox" checked={t.done} onChange={() => toggleTask(t.id)} />
+                <span className="my-take-task-text" data-done={String(t.done)}>{t.text}</span>
+                <button className="my-take-task-del" onClick={() => deleteTask(t.id)} title="Remove">×</button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <input
+          className="my-take-add"
+          placeholder="+ Add my own item…"
+          value={newItem}
+          onChange={(e) => setNewItem(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && newItem.trim()) {
+              addOwn(newItem.trim());
+              setNewItem("");
+            }
+            if (e.key === "Escape") setNewItem("");
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 // ── Full detail grid ───────────────────────────────────────────────────────────
 
-function FullDetail({ session }: { session: Session }) {
+function FullDetail({
+  session,
+  onSessionUpdate,
+}: {
+  session: Session;
+  onSessionUpdate: (updated: Session) => void;
+}) {
   const heatmap = buildHeatmap(session.changedFiles);
+  const hasMyTake = !!(session.myNote || (session.myTasks?.length ?? 0) > 0);
+
   return (
     <div className="sd-grid">
+      {hasMyTake && <MyTake session={session} onUpdate={onSessionUpdate} />}
+
       {/* Summary card — spans 2 columns */}
       <div className="card span-2">
         <div className="card-h">
@@ -489,6 +628,8 @@ function FullDetail({ session }: { session: Session }) {
           <RiskHeatmap heatmap={heatmap} risks={session.risks} />
         </div>
       </div>
+
+      {!hasMyTake && <MyTake session={session} onUpdate={onSessionUpdate} />}
     </div>
   );
 }

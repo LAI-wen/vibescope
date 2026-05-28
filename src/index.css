@@ -1070,6 +1070,92 @@ button { font: inherit; color: inherit; }
 }
 .diff-line[data-k="meta"] { color: var(--text-faint); }
 
+/* My Take */
+.my-take-invite {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  cursor: pointer;
+  transition: background 80ms;
+}
+.my-take-invite:hover { background: var(--hover); }
+.my-take-invite-text { font-size: 13px; color: var(--text-dim); }
+.my-take-invite-sub {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin-left: auto;
+}
+.my-take-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 18px;
+}
+.my-take-note {
+  width: 100%;
+  min-height: 60px;
+  resize: vertical;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  font-family: var(--font);
+  color: var(--text);
+  outline: none;
+  box-sizing: border-box;
+}
+.my-take-note:focus { border-color: var(--accent); }
+.my-take-note::placeholder { color: var(--text-faint); }
+.my-take-section { display: flex; flex-direction: column; gap: 4px; }
+.my-take-section-h {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-mute);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 2px;
+}
+.my-take-ai-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+}
+.my-take-ai-row:last-child { border-bottom: none; }
+.my-take-ai-text { flex: 1; font-size: 12.5px; color: var(--text-dim); line-height: 1.45; }
+.my-take-ai-added { font-size: 11px; color: var(--green); white-space: nowrap; padding-top: 2px; }
+.my-take-task-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.my-take-task-text { flex: 1; font-size: 12.5px; color: var(--text); }
+.my-take-task-text[data-done="true"] { color: var(--text-faint); text-decoration: line-through; }
+.my-take-task-del {
+  background: none;
+  border: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 2px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 80ms;
+}
+.my-take-task-row:hover .my-take-task-del { opacity: 1; }
+.my-take-add {
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  padding: 6px 0;
+  font-size: 12.5px;
+  color: var(--text);
+  font-family: var(--font);
+  width: 100%;
+  outline: none;
+}
+.my-take-add::placeholder { color: var(--text-faint); }
+.my-take-add:focus { border-color: var(--accent); }
+
 /* Risk Heatmap */
 .heat {
   display: flex;
@@ -1506,22 +1592,11 @@ button { font: inherit; color: inherit; }
   color: var(--text);
   flex: 1;
 }
-.fb-strip-body {
+.fb-strip-sessions-only {
   display: flex;
+  flex-direction: column;
   max-height: 220px;
-}
-.fb-strip-tasks {
-  flex: 1;
-  border-right: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.fb-strip-sessions {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+  overflow-y: auto;
 }
 .fb-strip-section-h {
   font-size: 10px;
@@ -1532,53 +1607,6 @@ button { font: inherit; color: inherit; }
   padding: 8px 12px 4px;
   flex-shrink: 0;
 }
-.fb-strip-task-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 2px 0;
-}
-.fb-strip-task-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 5px 12px;
-  cursor: pointer;
-}
-.fb-strip-task-item:hover { background: var(--surface-2); }
-.fb-strip-task-item input[type="checkbox"] {
-  accent-color: var(--accent);
-  width: 13px;
-  height: 13px;
-  cursor: pointer;
-  flex-shrink: 0;
-}
-.fb-strip-task-text {
-  font-size: 12px;
-  color: var(--text);
-}
-.fb-strip-task-text[data-done="true"] {
-  color: var(--text-mute);
-  text-decoration: line-through;
-}
-.fb-strip-task-add {
-  padding: 6px 10px 8px;
-  border-top: 1px solid var(--border);
-  flex-shrink: 0;
-}
-.fb-strip-task-input {
-  width: 100%;
-  box-sizing: border-box;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 4px 8px;
-  font-size: 12px;
-  color: var(--text);
-  outline: none;
-  font-family: inherit;
-}
-.fb-strip-task-input:focus { border-color: var(--accent); }
-.fb-strip-task-input::placeholder { color: var(--text-faint); }
 .fb-strip-session-list {
   flex: 1;
   overflow-y: auto;
