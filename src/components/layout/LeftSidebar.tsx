@@ -7,6 +7,17 @@ import { syncFeatures } from "../../lib/queueReader";
 import { nanoid } from "nanoid";
 import type { Project, Feature, Session, ErrorItem } from "../../types/index";
 
+function reviewStatus(s: Session): "unread" | "pending" | "done" | "clean" {
+  if (!s.viewedAt) return "unread";
+  const tasks = s.myTasks ?? [];
+  const allMyDone = tasks.length > 0 && tasks.every((t) => t.done);
+  const allNextDone = s.nextSteps.length > 0 && s.nextSteps.every((t) => t.done);
+  if (allMyDone || allNextDone) return "done";
+  const pendingMyTasks = tasks.filter((t) => !t.done).length;
+  if (pendingMyTasks > 0) return "pending";
+  return "clean";
+}
+
 function projectColor(name: string): string {
   const colors = ["#5e6ad2", "#7c3aed", "#06b6d4", "#22c55e", "#f97316", "#ef4444"];
   let hash = 0;
@@ -107,6 +118,12 @@ export function LeftSidebar() {
         (s.commitHash ?? "").toLowerCase().includes(q)
     );
   }, [query, sessions]);
+
+  const REVIEW_PRIORITY: Record<string, number> = { unread: 0, pending: 1, clean: 2, done: 3 };
+  const sorted = useMemo(
+    () => [...filtered].sort((a, b) => REVIEW_PRIORITY[reviewStatus(a)] - REVIEW_PRIORITY[reviewStatus(b)]),
+    [filtered]
+  );
 
   function openAddProject() {
     setAddingProject(true);
@@ -417,7 +434,10 @@ export function LeftSidebar() {
             <span>No matches</span>
           </div>
         ) : (
-          filtered.map((s) => (
+          sorted.map((s) => {
+            const rs = reviewStatus(s);
+            const pendingCount = (s.myTasks ?? []).filter((t) => !t.done).length;
+            return (
             <div
               key={s.id}
               className="sb-card"
@@ -425,6 +445,7 @@ export function LeftSidebar() {
                 currentView === "session-detail" && selectedSessionId === s.id
               )}
               data-status={s.status}
+              data-review={rs}
               onClick={() => navigateTo("session-detail", { sessionId: s.id })}
             >
               <button
@@ -437,7 +458,15 @@ export function LeftSidebar() {
               >
                 <Icons.Trash size={11} />
               </button>
-              <div className="sb-card-title">{s.title}</div>
+              <div className="sb-card-title-row">
+                {(rs === "unread" || rs === "pending") && (
+                  <span className="sb-review-dot" data-kind={rs} />
+                )}
+                <div className="sb-card-title">{s.title}</div>
+                {rs === "pending" && pendingCount > 0 && (
+                  <span className="sb-pending-count">{pendingCount}</span>
+                )}
+              </div>
               <div className="sb-card-meta">
                 <StatusIcon status={s.status} size={7} />
                 <span className="sb-card-hash">
@@ -492,7 +521,8 @@ export function LeftSidebar() {
                 )}
               </div>
             </div>
-          ))
+            );
+          })
         )}
       </div>
 

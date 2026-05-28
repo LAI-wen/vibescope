@@ -64,6 +64,14 @@ export function SessionDetailPage() {
     getFeaturesByProject(activeProjectId).then(setFeatures);
   }, [activeProjectId]);
 
+  // Auto-mark session as viewed on first open
+  useEffect(() => {
+    if (!session || session.status !== "done" || session.viewedAt) return;
+    const viewed = { ...session, viewedAt: new Date().toISOString() };
+    setSession(viewed);
+    putSession(viewed);
+  }, [session?.id, session?.status, session?.viewedAt]);
+
   if (!selectedSessionId) {
     if (allSessions.length === 0 && activeProjectId) {
       return <FirstRunMain projectName={projectName} />;
@@ -461,6 +469,13 @@ function MyTake({
   const [newItem, setNewItem] = useState("");
   const [open, setOpen] = useState(!!(session.myNote || (session.myTasks?.length ?? 0) > 0));
   const [aiExpanded, setAiExpanded] = useState(false);
+
+  useEffect(() => {
+    setNote(session.myNote ?? "");
+    setOpen(!!(session.myNote || (session.myTasks?.length ?? 0) > 0));
+    setAiExpanded(false);
+    setNewItem("");
+  }, [session.id]);
 
   function saveNote() {
     const trimmed = note.trim() || undefined;

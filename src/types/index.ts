@@ -70,6 +70,7 @@ export type Session = {
   nextSteps: NextStep[];
   myNote?: string;
   myTasks?: MyTask[];
+  viewedAt?: string;
   status: SessionStatus;
   createdAt: string;
   analysisNote?: string;

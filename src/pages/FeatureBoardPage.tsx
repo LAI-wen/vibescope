@@ -30,13 +30,17 @@ export function FeatureBoardPage() {
   useEffect(() => {
     setSelectedFeatureId(null);
     if (!activeProjectId) return;
+    let cancelled = false;
     Promise.all([
       getFeaturesByProject(activeProjectId),
       getSessionsByProject(activeProjectId),
     ]).then(([feats, sess]) => {
-      setFeatures(feats);
-      setSessions(sess);
+      if (!cancelled) {
+        setFeatures(feats);
+        setSessions(sess);
+      }
     });
+    return () => { cancelled = true; };
   }, [activeProjectId]);
 
   // ── Drag handlers ─────────────────────────────────────

@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../../store/useAppStore";
 import Icons from "../ui/Icons";
-import { getSession, getErrorsByProject } from "../../lib/db";
+import { getSession, getErrorsByProject, putSession } from "../../lib/db";
 import type { Session } from "../../types/index";
 
 export function RightPanel() {
@@ -87,9 +87,12 @@ function NextStepsPanel({ session }: { session: Session }) {
   const [doneMap, setDoneMap] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(steps.map(s => [s.id, s.done]))
   );
+  const doneMapRef = useRef(doneMap);
 
   useEffect(() => {
-    setDoneMap(Object.fromEntries(steps.map(s => [s.id, s.done])));
+    const map = Object.fromEntries(steps.map(s => [s.id, s.done]));
+    doneMapRef.current = map;
+    setDoneMap(map);
   }, [session.id]);
 
   const remaining = steps.filter(s => !doneMap[s.id]).length;
@@ -111,7 +114,17 @@ function NextStepsPanel({ session }: { session: Session }) {
           const done = doneMap[s.id] ?? false;
           return (
             <div key={s.id} className="next-step"
-                 onClick={() => setDoneMap(m => ({ ...m, [s.id]: !done }))}>
+                 onClick={() => {
+                   const newDone = !doneMapRef.current[s.id];
+                   doneMapRef.current = { ...doneMapRef.current, [s.id]: newDone };
+                   setDoneMap({ ...doneMapRef.current });
+                   putSession({
+                     ...session,
+                     nextSteps: session.nextSteps.map(ns =>
+                       ({ ...ns, done: doneMapRef.current[ns.id] ?? ns.done })
+                     ),
+                   });
+                 }}>
               <div className="next-step-check" data-done={String(done)}>
                 {done && <Icons.Check size={11} sw={2.4}/>}
               </div>

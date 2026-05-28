@@ -134,6 +134,16 @@ function HooksTab() {
   const [repoPath, setRepoPath] = useState("");
   const [installState, setInstallState] = useState<"idle" | "ok" | "error">("idle");
   const [installMsg, setInstallMsg] = useState("");
+  const [port, setPort] = useState(() => localStorage.getItem("vs-queue-port") ?? "3333");
+  const [portSaved, setPortSaved] = useState(false);
+
+  function handleSavePort() {
+    const p = port.trim() || "3333";
+    setPort(p);
+    localStorage.setItem("vs-queue-port", p);
+    setPortSaved(true);
+    setTimeout(() => setPortSaved(false), 2000);
+  }
 
   async function handleInstall() {
     if (!repoPath.trim()) return;
@@ -216,6 +226,23 @@ function HooksTab() {
         <div style={{ fontSize: 11, color: "var(--text-faint)", marginTop: 4 }}>
           Data never leaves your machine.
         </div>
+      </div>
+
+      <div className="st-field" style={{ marginTop: 16 }}>
+        <label className="st-field-label">Queue server port</label>
+        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          <input
+            className="st-input mono"
+            value={port}
+            onChange={e => { setPort(e.target.value); setPortSaved(false); }}
+            onKeyDown={e => e.key === "Enter" && handleSavePort()}
+            style={{ maxWidth: 100 }}
+          />
+          <button className="btn" data-variant={portSaved ? "ghost" : "primary"} onClick={handleSavePort}>
+            {portSaved ? <><Icons.Check size={11}/> Saved!</> : "Save"}
+          </button>
+        </div>
+        <div className="st-field-hint">Default: 3333. Restart app after changing.</div>
       </div>
     </div>
   );

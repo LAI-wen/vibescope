@@ -26,7 +26,7 @@ _VS_MSG="$COMMIT_MSG" \
 _VS_DIR="$PROJECT_DIR" \
 _VS_RAW="$RAW_ANALYSIS" \
 python3 <<'PY' || true
-import os, re, json, datetime
+import os, json, datetime
 
 hash_    = os.environ['_VS_HASH']
 msg      = os.environ['_VS_MSG']
@@ -34,12 +34,28 @@ dir_     = os.environ['_VS_DIR']
 raw      = os.environ.get('_VS_RAW', '').strip()
 created  = datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
 queue    = os.path.expanduser('~/.vibescope/queue')
+log_path = os.path.expanduser('~/.vibescope/hook.log')
 os.makedirs(queue, exist_ok=True)
 out      = os.path.join(queue, hash_ + '.json')
+
+def log_err(text):
+    with open(log_path, 'a') as f:
+        f.write(f'[{created}] {text}\n')
 
 def write(data):
     with open(out, 'w') as f:
         json.dump(data, f)
+
+def extract_json(s):
+    decoder = json.JSONDecoder()
+    for i, c in enumerate(s):
+        if c == '{':
+            try:
+                obj, _ = decoder.raw_decode(s, i)
+                return obj
+            except json.JSONDecodeError:
+                continue
+    return None
 
 if not raw:
     write({
@@ -49,13 +65,9 @@ if not raw:
         'createdAt': created,
     })
 else:
-    analysis = None
-    m = re.search(r'\{.*\}', raw, re.DOTALL)
-    if m:
-        try:
-            analysis = json.loads(m.group(0))
-        except Exception:
-            pass
+    analysis = extract_json(raw)
+    if analysis is None:
+        log_err(f'JSON parse failed for {hash_[:7]}. raw[:300]={raw[:300]!r}')
 
     if analysis:
         write({
