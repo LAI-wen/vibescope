@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { marked } from "marked";
+import DOMPurify from "dompurify";
 import Icons, { StatusIcon } from "../components/ui/Icons";
 import { timeAgo } from "../lib/timeAgo";
 import { buildHeatmap } from "../lib/heatmap";
@@ -110,6 +111,7 @@ export function SessionDetailPage() {
                 projectDir: session.projectDir,
                 commitHash: session.commitHash,
                 commitMessage: session.commitMessage,
+                branch: session.branch,
               }),
             });
             let json: Record<string, unknown>;
@@ -481,7 +483,7 @@ function MyTake({
   }, [session.id]);
 
   const noteHtml = useMemo(
-    () => (note.trim() ? (marked.parse(note, { async: false }) as string) : ""),
+    () => note.trim() ? DOMPurify.sanitize(marked.parse(note, { async: false }) as string) : "",
     [note]
   );
 

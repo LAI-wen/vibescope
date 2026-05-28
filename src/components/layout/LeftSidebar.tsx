@@ -53,12 +53,14 @@ export function LeftSidebar() {
   const [editPath, setEditPath] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  // Load projects on mount
+  // Load projects on mount — restore last-used project from localStorage
   useEffect(() => {
     getAllProjects().then((ps) => {
       setProjects(ps);
       if (ps.length > 0 && !useAppStore.getState().activeProjectId) {
-        setActiveProjectId(ps[0].id);
+        const lastId = localStorage.getItem("vs-last-project");
+        const target = lastId ? ps.find(p => p.id === lastId) ?? ps[0] : ps[0];
+        setActiveProjectId(target.id);
       }
     });
   }, []);
@@ -116,11 +118,16 @@ export function LeftSidebar() {
     for (const s of sessions) if (s.branch) seen.add(s.branch);
     return [...seen].sort();
   }, [sessions]);
+  const hasLegacyNoBranch = useMemo(
+    () => branches.length > 0 && sessions.some(s => !s.branch),
+    [sessions, branches]
+  );
 
   // Filtered sessions (search + branch)
   const filtered = useMemo(() => {
     let result = sessions;
-    if (branchFilter) result = result.filter(s => s.branch === branchFilter);
+    if (branchFilter === "__none__") result = result.filter(s => !s.branch);
+    else if (branchFilter) result = result.filter(s => s.branch === branchFilter);
     if (!query.trim()) return result;
     const q = query.toLowerCase();
     return result.filter(
@@ -154,6 +161,7 @@ export function LeftSidebar() {
     };
     await putProject(project);
     setProjects((ps) => [...ps, project]);
+    localStorage.setItem("vs-last-project", project.id);
     setActiveProjectId(project.id);
     setAddingProject(false);
     setNewProjName("");
@@ -249,16 +257,23 @@ export function LeftSidebar() {
                         if (e.key === "Escape") setEditingId(null);
                       }}
                     />
-                    <input
-                      className="sb-proj-input"
-                      placeholder="Repo path (e.g. /Users/you/myproject)"
-                      value={editPath}
-                      onChange={(e) => setEditPath(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") handleConfirmEdit();
-                        if (e.key === "Escape") setEditingId(null);
-                      }}
-                    />
+                    <div style={{ display: "flex", gap: 4 }}>
+                      <input
+                        className="sb-proj-input"
+                        style={{ flex: 1 }}
+                        placeholder="Repo path (e.g. /Users/you/myproject)"
+                        value={editPath}
+                        onChange={(e) => setEditPath(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") handleConfirmEdit();
+                          if (e.key === "Escape") setEditingId(null);
+                        }}
+                      />
+                      <button className="sb-proj-edit-btn" onClick={async () => {
+                        const p = await window.electronAPI?.pickFolder();
+                        if (p) setEditPath(p);
+                      }}>…</button>
+                    </div>
                     <div className="sb-proj-edit-actions">
                       <button className="sb-proj-edit-btn" onClick={() => setEditingId(null)}>
                         Cancel
@@ -287,7 +302,7 @@ export function LeftSidebar() {
                     <button
                       className="sb-proj-item"
                       data-active={String(p.id === activeProjectId)}
-                      onClick={() => { setActiveProjectId(p.id); setProjOpen(false); setEditingId(null); }}
+                      onClick={() => { localStorage.setItem("vs-last-project", p.id); setActiveProjectId(p.id); setProjOpen(false); setEditingId(null); }}
                     >
                       <div className="sb-proj-icon" style={{ background: projectColor(p.name), color: "#fff" }}>
                         {p.name[0].toUpperCase()}
@@ -333,16 +348,23 @@ export function LeftSidebar() {
                       if (e.key === "Escape") setAddingProject(false);
                     }}
                   />
-                  <input
-                    className="sb-proj-input"
-                    placeholder="Repo path (e.g. /Users/you/myproject)"
-                    value={newProjPath}
-                    onChange={(e) => setNewProjPath(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleConfirmAddProject();
-                      if (e.key === "Escape") setAddingProject(false);
-                    }}
-                  />
+                  <div style={{ display: "flex", gap: 4 }}>
+                    <input
+                      className="sb-proj-input"
+                      style={{ flex: 1 }}
+                      placeholder="Repo path (e.g. /Users/you/myproject)"
+                      value={newProjPath}
+                      onChange={(e) => setNewProjPath(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleConfirmAddProject();
+                        if (e.key === "Escape") setAddingProject(false);
+                      }}
+                    />
+                    <button className="sb-proj-edit-btn" onClick={async () => {
+                      const p = await window.electronAPI?.pickFolder();
+                      if (p) setNewProjPath(p);
+                    }}>…</button>
+                  </div>
                   <div className="sb-proj-edit-actions">
                     <button className="sb-proj-edit-btn" onClick={() => setAddingProject(false)}>
                       Cancel
@@ -432,6 +454,13 @@ export function LeftSidebar() {
               onClick={() => setBranchFilter(branchFilter === b ? null : b)}
             >{b}</button>
           ))}
+          {hasLegacyNoBranch && (
+            <button
+              className="sb-branch-chip"
+              data-active={String(branchFilter === "__none__")}
+              onClick={() => setBranchFilter(branchFilter === "__none__" ? null : "__none__")}
+            >older</button>
+          )}
         </div>
       )}
 

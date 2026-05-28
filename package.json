@@ -36,7 +36,9 @@
     }
   },
   "dependencies": {
+    "@types/dompurify": "^3.0.5",
     "clsx": "^2.1.1",
+    "dompurify": "^3.4.7",
     "framer-motion": "^11.18.2",
     "idb": "^8.0.3",
     "lucide-react": "^0.511.0",

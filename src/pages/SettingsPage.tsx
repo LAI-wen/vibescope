@@ -122,7 +122,7 @@ function ProjectTab({ project, name, setName, repoUrl, setRepoUrl, saved, handle
           <input className="st-input mono" value={project.repoPath ?? ""} readOnly
                  placeholder="/Users/you/code/my-project" style={{ flex: 1, color: "var(--text-mute)" }}/>
           <button className="btn" onClick={async () => {
-            const p = await (window as any).electronAPI?.pickFolder?.();
+            const p = await window.electronAPI?.pickFolder();
             if (p) {
               const updated = { ...project, repoPath: p };
               await putProject(updated);
@@ -198,7 +198,7 @@ function HooksTab() {
             style={{ flex: 1 }}
           />
           <button className="btn" onClick={async () => {
-            const p = await (window as any).electronAPI?.pickFolder?.();
+            const p = await window.electronAPI?.pickFolder();
             if (p) { setRepoPath(p); setInstallState("idle"); }
           }}>Browse…</button>
           <button className="btn" data-variant="primary" onClick={handleInstall}>Install</button>
@@ -254,7 +254,7 @@ function HooksTab() {
           <input
             className="st-input mono"
             value={port}
-            onChange={e => { setPort(e.target.value); setPortSaved(false); }}
+            onChange={e => { setPort(e.target.value); if (portSaved) setPortSaved(false); }}
             onKeyDown={e => e.key === "Enter" && handleSavePort()}
             style={{ maxWidth: 100 }}
           />
