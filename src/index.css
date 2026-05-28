@@ -1710,19 +1710,42 @@ button { font: inherit; color: inherit; }
 }
 .fb-strip-session-item {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
   padding: 6px 12px;
   border-bottom: 1px solid var(--border);
   background: none;
-  border-radius: 0;
-  text-align: left;
-  width: 100%;
-  cursor: pointer;
   transition: background 80ms;
 }
 .fb-strip-session-item:hover { background: var(--hover); }
 .fb-strip-session-item:last-child { border-bottom: none; }
+.fb-strip-session-item-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+}
+.fb-strip-session-unassign {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  color: var(--text-faint);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 4px;
+  opacity: 0;
+  transition: opacity 80ms, color 80ms, background 80ms;
+}
+.fb-strip-session-item:hover .fb-strip-session-unassign { opacity: 1; }
+.fb-strip-session-unassign:hover {
+  color: var(--red);
+  background: color-mix(in oklab, var(--red) 10%, transparent);
+}
 .fb-strip-session-title {
   font-size: 12px;
   color: var(--text);

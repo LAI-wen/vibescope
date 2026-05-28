@@ -55,6 +55,12 @@ function getDb() {
   return dbPromise;
 }
 
+type DbStore = "projects" | "features" | "sessions" | "errors";
+
+function notifyChange(store: DbStore) {
+  window.dispatchEvent(new CustomEvent("vs-db-changed", { detail: { store } }));
+}
+
 export async function getAllProjects(): Promise<Project[]> {
   const db = await getDb();
   return db.getAll("projects");
@@ -62,10 +68,12 @@ export async function getAllProjects(): Promise<Project[]> {
 export async function putProject(project: Project): Promise<void> {
   const db = await getDb();
   await db.put("projects", project);
+  notifyChange("projects");
 }
 export async function deleteProject(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("projects", id);
+  notifyChange("projects");
 }
 
 export async function getFeaturesByProject(projectId: string): Promise<Feature[]> {
@@ -75,10 +83,12 @@ export async function getFeaturesByProject(projectId: string): Promise<Feature[]
 export async function putFeature(feature: Feature): Promise<void> {
   const db = await getDb();
   await db.put("features", feature);
+  notifyChange("features");
 }
 export async function deleteFeature(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("features", id);
+  notifyChange("features");
 }
 
 export async function getSessionsByProject(projectId: string): Promise<Session[]> {
@@ -95,10 +105,12 @@ export async function getSession(id: string): Promise<Session | undefined> {
 export async function putSession(session: Session): Promise<void> {
   const db = await getDb();
   await db.put("sessions", session);
+  notifyChange("sessions");
 }
 export async function deleteSession(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("sessions", id);
+  notifyChange("sessions");
 }
 
 export async function getErrorsByProject(projectId: string): Promise<ErrorItem[]> {
@@ -111,8 +123,10 @@ export async function getErrorsByProject(projectId: string): Promise<ErrorItem[]
 export async function putError(error: ErrorItem): Promise<void> {
   const db = await getDb();
   await db.put("errors", error);
+  notifyChange("errors");
 }
 export async function deleteError(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("errors", id);
+  notifyChange("errors");
 }

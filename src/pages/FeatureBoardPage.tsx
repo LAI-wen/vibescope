@@ -137,12 +137,20 @@ export function FeatureBoardPage() {
     setNewFeatureName("");
   }
 
-  // ── Assign session to feature ─────────────────────────
+  // ── Assign / unassign session ─────────────────────────
   async function handleAssignFeature(sessionId: string, featureId: string) {
     if (!featureId) return;
     const session = sessions.find((s) => s.id === sessionId);
     if (!session) return;
     const updated = { ...session, featureId };
+    setSessions((ss) => ss.map((s) => (s.id === sessionId ? updated : s)));
+    await putSession(updated);
+  }
+
+  async function handleUnassignSession(sessionId: string) {
+    const session = sessions.find((s) => s.id === sessionId);
+    if (!session) return;
+    const updated: Session = { ...session, featureId: undefined };
     setSessions((ss) => ss.map((s) => (s.id === sessionId ? updated : s)));
     await putSession(updated);
   }
@@ -315,19 +323,25 @@ export function FeatureBoardPage() {
                   <div className="fb-strip-empty">No sessions assigned to this feature yet.</div>
                 ) : (
                   featureSessions.map((s) => (
-                    <button
-                      key={s.id}
-                      className="fb-strip-session-item"
-                      onClick={() => navigateTo("session-detail", { sessionId: s.id })}
-                    >
-                      <span className="fb-strip-session-title">{s.title}</span>
-                      <div className="fb-strip-session-meta">
-                        {s.commitHash && (
-                          <span className="fb-strip-session-hash">{s.commitHash.slice(0, 7)}</span>
-                        )}
-                        <span>{timeAgo(s.createdAt)}</span>
+                    <div key={s.id} className="fb-strip-session-item">
+                      <div
+                        className="fb-strip-session-item-body"
+                        onClick={() => navigateTo("session-detail", { sessionId: s.id })}
+                      >
+                        <span className="fb-strip-session-title">{s.title}</span>
+                        <div className="fb-strip-session-meta">
+                          {s.commitHash && (
+                            <span className="fb-strip-session-hash">{s.commitHash.slice(0, 7)}</span>
+                          )}
+                          <span>{timeAgo(s.createdAt)}</span>
+                        </div>
                       </div>
-                    </button>
+                      <button
+                        className="fb-strip-session-unassign"
+                        onClick={() => handleUnassignSession(s.id)}
+                        title="Remove from feature"
+                      >×</button>
+                    </div>
                   ))
                 )}
               </div>

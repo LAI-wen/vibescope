@@ -189,6 +189,10 @@ app.post("/api/reanalyze-session", express.json(), async (req, res) => {
     res.status(400).json({ error: "projectDir does not exist" });
     return;
   }
+  if (!fs.existsSync(path.join(projectDir, ".git"))) {
+    res.status(400).json({ error: "projectDir is not a git repository" });
+    return;
+  }
 
   try {
     const diff = await runGitShow(projectDir, commitHash);
@@ -229,6 +233,10 @@ app.get("/api/diff", async (req, res) => {
   }
   if (!fs.existsSync(projectDir)) {
     res.status(400).json({ error: "projectDir does not exist" });
+    return;
+  }
+  if (!fs.existsSync(path.join(projectDir, ".git"))) {
+    res.status(400).json({ error: "projectDir is not a git repository" });
     return;
   }
   try {

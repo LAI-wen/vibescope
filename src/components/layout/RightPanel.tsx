@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "../../store/useAppStore";
 import Icons from "../ui/Icons";
-import { getSession, getErrorsByProject, putSession } from "../../lib/db";
-import type { Session } from "../../types/index";
+import { getSession, getErrorsByProject, getFeaturesByProject, getSessionsByProject, putSession } from "../../lib/db";
+import type { Feature, Session } from "../../types/index";
 
 export function RightPanel() {
   const { currentView, selectedSessionId } = useAppStore();
@@ -15,10 +15,30 @@ export function RightPanel() {
       if (!cancelled) setSession(s ?? null);
     });
     refresh();
-    const interval = setInterval(refresh, 1000);
+
+    // Event-driven: refresh when IDB sessions change
+    const onDbChanged = (e: Event) => {
+      if ((e as CustomEvent).detail?.store === "sessions") refresh();
+    };
+    window.addEventListener("vs-db-changed", onDbChanged);
+
+    // Fast poll only while session is actively being analyzed (external process writes to IDB)
+    let interval: ReturnType<typeof setInterval> | null = null;
+    const maybeStartPoll = (s: Session | null) => {
+      if (s?.status === "analyzing" || s?.status === "pending") {
+        if (!interval) interval = setInterval(refresh, 1000);
+      } else {
+        if (interval) { clearInterval(interval); interval = null; }
+      }
+    };
+    getSession(selectedSessionId).then((s) => {
+      if (!cancelled) maybeStartPoll(s ?? null);
+    });
+
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      window.removeEventListener("vs-db-changed", onDbChanged);
+      if (interval) clearInterval(interval);
     };
   }, [selectedSessionId, currentView]);
 
@@ -89,11 +109,13 @@ function NextStepsPanel({ session }: { session: Session }) {
   );
   const doneMapRef = useRef(doneMap);
 
+  // Reset when session changes OR when nextSteps content changes (e.g. after reanalysis)
+  const stepsKey = steps.map(s => `${s.id}:${s.done}`).join(",");
   useEffect(() => {
     const map = Object.fromEntries(steps.map(s => [s.id, s.done]));
     doneMapRef.current = map;
     setDoneMap(map);
-  }, [session.id]);
+  }, [stepsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const remaining = steps.filter(s => !doneMap[s.id]).length;
 
@@ -160,6 +182,42 @@ function NextStepsPanel({ session }: { session: Session }) {
 }
 
 function ContextFeaturesPanel() {
+  const { activeProjectId } = useAppStore();
+  const [atRisk, setAtRisk] = useState<Feature[]>([]);
+  const [shippedThisWeek, setShippedThisWeek] = useState<Feature[]>([]);
+
+  useEffect(() => {
+    if (!activeProjectId) return;
+    Promise.all([
+      getFeaturesByProject(activeProjectId),
+      getSessionsByProject(activeProjectId),
+    ]).then(([features, sessions]) => {
+      const now = Date.now();
+      const THREE_DAYS = 3 * 86_400_000;
+      const SEVEN_DAYS = 7 * 86_400_000;
+
+      // latest session timestamp per feature
+      const latestByFeature = new Map<string, number>();
+      for (const s of sessions) {
+        if (!s.featureId) continue;
+        const t = new Date(s.createdAt).getTime();
+        if (t > (latestByFeature.get(s.featureId) ?? 0)) latestByFeature.set(s.featureId, t);
+      }
+
+      setAtRisk(features.filter(f => {
+        if (f.status !== "in_progress") return false;
+        const latest = latestByFeature.get(f.id);
+        return !latest || now - latest > THREE_DAYS;
+      }));
+
+      setShippedThisWeek(features.filter(f => {
+        if (f.status !== "shipped") return false;
+        const latest = latestByFeature.get(f.id);
+        return !!latest && now - latest < SEVEN_DAYS;
+      }));
+    });
+  }, [activeProjectId]);
+
   return (
     <aside className="rightpanel">
       <div className="rp-h">
@@ -167,15 +225,21 @@ function ContextFeaturesPanel() {
       </div>
       <div className="rp-body">
         <div className="rp-section" style={{ padding: "4px 10px 6px" }}>
-          {/* TODO: compute at-risk features (in-progress, not recently touched) */}
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
             <Icons.AlertTri size={11} stroke="var(--amber)"/>
             <span>At risk · stale</span>
           </span>
         </div>
-        <div className="rp-context-card" style={{ color: "var(--text-mute)", fontSize: 12 }}>
-          No at-risk features yet.
-        </div>
+        {atRisk.length === 0 ? (
+          <div className="rp-context-card" style={{ color: "var(--text-mute)", fontSize: 12 }}>
+            No at-risk features.
+          </div>
+        ) : atRisk.map(f => (
+          <div key={f.id} className="rp-context-card">
+            <div style={{ fontSize: 12, color: "var(--text)" }}>{f.name}</div>
+            <div style={{ fontSize: 11, color: "var(--amber)", marginTop: 2 }}>No activity in 3+ days</div>
+          </div>
+        ))}
 
         <div className="rp-section" style={{ padding: "14px 10px 6px" }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -183,10 +247,15 @@ function ContextFeaturesPanel() {
             <span>Shipped this week</span>
           </span>
         </div>
-        <div className="rp-context-card" style={{ color: "var(--text-mute)", fontSize: 12 }}>
-          {/* TODO: show shipped features from IDB */}
-          No features shipped yet.
-        </div>
+        {shippedThisWeek.length === 0 ? (
+          <div className="rp-context-card" style={{ color: "var(--text-mute)", fontSize: 12 }}>
+            No features shipped this week.
+          </div>
+        ) : shippedThisWeek.map(f => (
+          <div key={f.id} className="rp-context-card">
+            <div style={{ fontSize: 12, color: "var(--text)" }}>{f.name}</div>
+          </div>
+        ))}
       </div>
     </aside>
   );

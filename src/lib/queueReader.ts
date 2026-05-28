@@ -62,7 +62,11 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
                p.repoPath.replace(/\/$/, "") === data.projectDir.replace(/\/$/, "")
       );
       const resolvedProjectId = matchedProject?.id ?? activeProjectId;
-      if (!resolvedProjectId) { continue; }
+      if (!resolvedProjectId) {
+        // No project to assign — delete to prevent queue clog, will reappear if user adds the project
+        await fetch(`${QUEUE_SERVER}/api/queue/${encodeURIComponent(file)}`, { method: "DELETE" }).catch(() => {});
+        continue;
+      }
       const session: Session = {
         id: data.commitHash,
         projectId: resolvedProjectId,
@@ -87,14 +91,13 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
       await putSession(session);
       newSessions.push(session);
       processed++;
+      // Only delete from queue after confirmed IDB write
+      await fetch(`${QUEUE_SERVER}/api/queue/${encodeURIComponent(file)}`, {
+        method: "DELETE",
+      }).catch(() => {/* best-effort — re-processed next cycle, idempotent via commitHash */});
     } catch {
-      // skip malformed item
+      // skip malformed item — leave in queue for retry
     }
-    await fetch(`${QUEUE_SERVER}/api/queue/${encodeURIComponent(file)}`, {
-      method: "DELETE",
-    }).catch(() => {
-      // best-effort DELETE — item will be re-processed next cycle (idempotent via commitHash ID)
-    });
   }
 
   // Send macOS notification for each new session

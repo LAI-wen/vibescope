@@ -5,9 +5,15 @@ import { getErrorsByProject, putError } from "../lib/db";
 import type { ErrorItem } from "../types/index";
 import Icons from "../components/ui/Icons";
 
-type Tab = "open" | "fixed" | "all";
+type Tab = "open" | "fixed" | "ignored" | "all";
 
-async function translateError(
+function statusColor(status: ErrorItem["status"]): string {
+  if (status === "fixed") return "var(--green)";
+  if (status === "ignored") return "var(--text-faint)";
+  return "var(--red)";
+}
+
+async function doTranslateError(
   raw: string
 ): Promise<{ translation: string; suggestion: string; relatedFiles: string[] }> {
   const apiKey = import.meta.env.VITE_OPENROUTER_API_KEY;
@@ -39,8 +45,15 @@ async function translateError(
       response_format: { type: "json_object" },
     }),
   });
+  if (!res.ok) throw new Error(`OpenRouter error ${res.status}`);
   const json = await res.json();
-  return JSON.parse(json.choices[0].message.content);
+  const content = json?.choices?.[0]?.message?.content;
+  if (!content) throw new Error("Empty response from model");
+  try {
+    return JSON.parse(content);
+  } catch {
+    throw new Error("Model returned non-JSON response — try again");
+  }
 }
 
 export function ErrorRadarPage() {
@@ -48,6 +61,7 @@ export function ErrorRadarPage() {
   const [errors, setErrors] = useState<ErrorItem[]>([]);
   const [raw, setRaw] = useState("");
   const [translating, setTranslating] = useState(false);
+  const [translateError, setTranslateError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("open");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
@@ -59,8 +73,9 @@ export function ErrorRadarPage() {
   async function handleTranslate() {
     if (!raw.trim() || !activeProjectId) return;
     setTranslating(true);
+    setTranslateError(null);
     try {
-      const result = await translateError(raw);
+      const result = await doTranslateError(raw);
       const error: ErrorItem = {
         id: nanoid(),
         projectId: activeProjectId,
@@ -75,6 +90,8 @@ export function ErrorRadarPage() {
       setErrors((es) => [error, ...es]);
       setRaw("");
       setSelectedId(error.id);
+    } catch (err) {
+      setTranslateError(err instanceof Error ? err.message : "Translation failed — check your API key or network.");
     } finally {
       setTranslating(false);
     }
@@ -88,14 +105,24 @@ export function ErrorRadarPage() {
     await putError(updated);
   }
 
+  async function handleIgnore(id: string) {
+    const error = errors.find((e) => e.id === id);
+    if (!error) return;
+    const updated: ErrorItem = { ...error, status: "ignored" };
+    setErrors((es) => es.map((e) => (e.id === id ? updated : e)));
+    await putError(updated);
+  }
+
   const filteredErrors = errors.filter((e) => {
     if (tab === "open") return e.status === "open";
     if (tab === "fixed") return e.status === "fixed";
+    if (tab === "ignored") return e.status === "ignored";
     return true;
   });
 
   const openCount = errors.filter((e) => e.status === "open").length;
   const fixedCount = errors.filter((e) => e.status === "fixed").length;
+  const ignoredCount = errors.filter((e) => e.status === "ignored").length;
   const selected = errors.find((e) => e.id === selectedId);
 
   if (!activeProjectId) {
@@ -132,6 +159,11 @@ export function ErrorRadarPage() {
           value={raw}
           onChange={(e) => setRaw(e.target.value)}
         />
+        {translateError && (
+          <div style={{ fontSize: 11.5, color: "var(--red)", marginTop: 4 }}>
+            {translateError}
+          </div>
+        )}
         <div className="er-paste-row">
           <span className="hint">
             Runs through <code style={{ fontFamily: "var(--font-mono)" }}>claude --print</code> locally via OpenRouter. Stays on this machine.
@@ -161,6 +193,7 @@ export function ErrorRadarPage() {
               [
                 ["open", "Open", openCount],
                 ["fixed", "Fixed", fixedCount],
+                ["ignored", "Ignored", ignoredCount],
                 ["all", "All", errors.length],
               ] as [Tab, string, number][]
             ).map(([k, label, n]) => (
@@ -189,7 +222,7 @@ export function ErrorRadarPage() {
                     fontWeight: 500,
                     textTransform: "uppercase",
                     letterSpacing: "0.05em",
-                    color: e.status === "fixed" ? "var(--green)" : "var(--red)",
+                    color: statusColor(e.status),
                   }}
                 >
                   {e.status}
@@ -241,7 +274,7 @@ export function ErrorRadarPage() {
                   fontSize: 10,
                   fontWeight: 500,
                   textTransform: "uppercase",
-                  color: selected.status === "fixed" ? "var(--green)" : "var(--red)",
+                  color: statusColor(selected.status),
                 }}
               >
                 {selected.status}
@@ -336,6 +369,13 @@ export function ErrorRadarPage() {
 
             {selected.status === "open" && (
               <div className="er-actions">
+                <button
+                  className="btn"
+                  data-variant="ghost"
+                  onClick={() => handleIgnore(selected.id)}
+                >
+                  Ignore
+                </button>
                 <button
                   className="btn"
                   data-variant="primary"

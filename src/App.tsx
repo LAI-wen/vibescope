@@ -26,12 +26,14 @@ export default function App() {
     drainQueue(activeProjectId);
 
     let es: EventSource | null = null;
+    let cancelled = false;
+
     function connect() {
+      if (cancelled) return; // prevent stale reconnect after project switch
       es = new EventSource(`${QUEUE_SERVER}/notify`);
       es.addEventListener("drain", () => drainQueue(activeProjectId));
       es.onerror = () => {
         es?.close();
-        // Retry SSE connection after 5s on disconnect
         setTimeout(connect, 5_000);
       };
     }
@@ -39,6 +41,7 @@ export default function App() {
 
     const interval = setInterval(() => drainQueue(activeProjectId), 30_000);
     return () => {
+      cancelled = true;
       es?.close();
       clearInterval(interval);
     };
