@@ -9,7 +9,7 @@ import {
   putSession,
 } from "../lib/db";
 import { timeAgo } from "../lib/timeAgo";
-import type { Feature, Session, FeatureStatus } from "../types/index";
+import type { Feature, FeatureTask, Session, FeatureStatus } from "../types/index";
 
 const COLUMNS: { id: FeatureStatus; name: string }[] = [
   { id: "todo", name: "Todo" },
@@ -18,7 +18,7 @@ const COLUMNS: { id: FeatureStatus; name: string }[] = [
 ];
 
 export function FeatureBoardPage() {
-  const { activeProjectId } = useAppStore();
+  const { activeProjectId, navigateTo } = useAppStore();
   const [features, setFeatures] = useState<Feature[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
 
@@ -105,8 +105,9 @@ export function FeatureBoardPage() {
     setDropTarget(null);
   }
 
-  // ── Expanded feature sessions ─────────────────────────
-  const [expandedFeatureId, setExpandedFeatureId] = useState<string | null>(null);
+  // ── Selected feature (drives detail strip) ────────────
+  const [selectedFeatureId, setSelectedFeatureId] = useState<string | null>(null);
+  const [newTaskText, setNewTaskText] = useState("");
 
   // ── Add feature ───────────────────────────────────────
   const [addingFeature, setAddingFeature] = useState(false);
@@ -130,6 +131,31 @@ export function FeatureBoardPage() {
     setFeatures((fs) => [...fs, ...newFeatures]);
     setAddingFeature(false);
     setNewFeatureName("");
+  }
+
+  // ── Task handlers ─────────────────────────────────────
+  async function handleToggleTask(taskId: string) {
+    if (!selectedFeatureId) return;
+    const feature = features.find((f) => f.id === selectedFeatureId);
+    if (!feature) return;
+    const updated = {
+      ...feature,
+      tasks: (feature.tasks ?? []).map((t) =>
+        t.id === taskId ? { ...t, done: !t.done } : t
+      ),
+    };
+    setFeatures((fs) => fs.map((f) => (f.id === selectedFeatureId ? updated : f)));
+    await putFeature(updated);
+  }
+
+  async function handleAddTask(text: string) {
+    if (!selectedFeatureId) return;
+    const feature = features.find((f) => f.id === selectedFeatureId);
+    if (!feature) return;
+    const task: FeatureTask = { id: nanoid(), text, done: false };
+    const updated = { ...feature, tasks: [...(feature.tasks ?? []), task] };
+    setFeatures((fs) => fs.map((f) => (f.id === selectedFeatureId ? updated : f)));
+    await putFeature(updated);
   }
 
   // ── Assign session to feature ─────────────────────────
@@ -219,7 +245,7 @@ export function FeatureBoardPage() {
       )}
 
       {/* Kanban board */}
-      <div className="fb-board">
+      <div className="fb-board" style={{ flex: 1, minHeight: 180 }}>
         {COLUMNS.map((col) => {
           const colFeatures = features.filter((f) => f.status === col.id);
           const isDragTarget = !!(drag && dropTarget?.col === col.id);
@@ -255,8 +281,8 @@ export function FeatureBoardPage() {
                         className="fb-card"
                         draggable
                         data-dragging={String(drag?.id === f.id)}
-                        data-expanded={String(expandedFeatureId === f.id)}
-                        onClick={() => setExpandedFeatureId(expandedFeatureId === f.id ? null : f.id)}
+                        data-selected={String(selectedFeatureId === f.id)}
+                        onClick={() => setSelectedFeatureId(selectedFeatureId === f.id ? null : f.id)}
                         onDragStart={(e) => onDragStart(col.id, f.id, e)}
                         onDragEnd={onDragEnd}
                         onDragOver={(e) => onDragOverCard(e, col.id, idx)}
@@ -267,25 +293,6 @@ export function FeatureBoardPage() {
                           <span>{sessionCount} session{sessionCount !== 1 ? "s" : ""}</span>
                         </div>
                       </div>
-                      {expandedFeatureId === f.id && (
-                        <div className="fb-card-sessions">
-                          {sessions.filter((s) => s.featureId === f.id).length === 0 ? (
-                            <div className="fb-card-session-empty">No sessions yet</div>
-                          ) : (
-                            sessions.filter((s) => s.featureId === f.id).map((s) => (
-                              <div key={s.id} className="fb-card-session-item">
-                                <span className="fb-card-session-title">{s.title}</span>
-                                <div className="fb-card-session-meta">
-                                  {s.commitHash && (
-                                    <span className="fb-card-session-hash">{s.commitHash.slice(0, 7)}</span>
-                                  )}
-                                  <span>{timeAgo(s.createdAt)}</span>
-                                </div>
-                              </div>
-                            ))
-                          )}
-                        </div>
-                      )}
                     </div>
                   );
                 })}
@@ -310,6 +317,83 @@ export function FeatureBoardPage() {
           );
         })}
       </div>
+
+      {/* Detail strip */}
+      {selectedFeatureId && (() => {
+        const feature = features.find((f) => f.id === selectedFeatureId);
+        if (!feature) return null;
+        const featureSessions = sessions.filter((s) => s.featureId === selectedFeatureId);
+        const tasks = feature.tasks ?? [];
+        return (
+          <div className="fb-strip">
+            <div className="fb-strip-header">
+              <span className="fb-strip-header-name">{feature.name}</span>
+              <button className="btn" onClick={() => setSelectedFeatureId(null)}>× Close</button>
+            </div>
+            <div className="fb-strip-body">
+              <div className="fb-strip-tasks">
+                <div className="fb-strip-section-h">Tasks</div>
+                <div className="fb-strip-task-list">
+                  {tasks.length === 0 ? (
+                    <div className="fb-strip-empty">No tasks yet</div>
+                  ) : (
+                    tasks.map((t) => (
+                      <div key={t.id} className="fb-strip-task-item" onClick={() => handleToggleTask(t.id)}>
+                        <input
+                          type="checkbox"
+                          checked={t.done}
+                          onChange={() => handleToggleTask(t.id)}
+                          onClick={(e) => e.stopPropagation()}
+                        />
+                        <span className="fb-strip-task-text" data-done={String(t.done)}>{t.text}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <div className="fb-strip-task-add">
+                  <input
+                    className="fb-strip-task-input"
+                    placeholder="Add task…"
+                    value={newTaskText}
+                    onChange={(e) => setNewTaskText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        const text = newTaskText.trim();
+                        if (text) { handleAddTask(text); setNewTaskText(""); }
+                      }
+                      if (e.key === "Escape") setNewTaskText("");
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="fb-strip-sessions">
+                <div className="fb-strip-section-h">Sessions</div>
+                <div className="fb-strip-session-list">
+                  {featureSessions.length === 0 ? (
+                    <div className="fb-strip-empty">No sessions assigned</div>
+                  ) : (
+                    featureSessions.map((s) => (
+                      <button
+                        key={s.id}
+                        className="fb-strip-session-item"
+                        onClick={() => navigateTo("session-detail", { sessionId: s.id })}
+                      >
+                        <span className="fb-strip-session-title">{s.title}</span>
+                        <div className="fb-strip-session-meta">
+                          {s.commitHash && (
+                            <span className="fb-strip-session-hash">{s.commitHash.slice(0, 7)}</span>
+                          )}
+                          <span>{timeAgo(s.createdAt)}</span>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
