@@ -13,12 +13,19 @@ export type Project = {
   createdAt: string;
 };
 
+export type FeatureTask = {
+  id: string;
+  text: string;
+  done: boolean;
+};
+
 export type Feature = {
   id: string;
   projectId: string;
   name: string;
   status: FeatureStatus;
   createdAt: string;
+  tasks?: FeatureTask[];
 };
 
 export type ChangedFile = {
