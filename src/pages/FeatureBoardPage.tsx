@@ -8,6 +8,7 @@ import {
   putFeature,
   putSession,
 } from "../lib/db";
+import { timeAgo } from "../lib/timeAgo";
 import type { Feature, Session, FeatureStatus } from "../types/index";
 
 const COLUMNS: { id: FeatureStatus; name: string }[] = [
@@ -104,22 +105,29 @@ export function FeatureBoardPage() {
     setDropTarget(null);
   }
 
+  // ── Expanded feature sessions ─────────────────────────
+  const [expandedFeatureId, setExpandedFeatureId] = useState<string | null>(null);
+
   // ── Add feature ───────────────────────────────────────
   const [addingFeature, setAddingFeature] = useState(false);
   const [newFeatureName, setNewFeatureName] = useState("");
 
   async function handleConfirmAddFeature() {
-    const name = newFeatureName.trim();
-    if (!name || !activeProjectId) return;
-    const feature: Feature = {
+    if (!activeProjectId) return;
+    const names = newFeatureName
+      .split(",")
+      .map((n) => n.trim())
+      .filter(Boolean);
+    if (names.length === 0) return;
+    const newFeatures: Feature[] = names.map((name) => ({
       id: nanoid(),
       projectId: activeProjectId,
       name,
       status: "todo",
       createdAt: new Date().toISOString(),
-    };
-    await putFeature(feature);
-    setFeatures((fs) => [...fs, feature]);
+    }));
+    await Promise.all(newFeatures.map(putFeature));
+    setFeatures((fs) => [...fs, ...newFeatures]);
     setAddingFeature(false);
     setNewFeatureName("");
   }
@@ -159,7 +167,7 @@ export function FeatureBoardPage() {
                 autoFocus
                 className="sb-proj-input"
                 style={{ width: 200 }}
-                placeholder="Feature name"
+                placeholder="Feature name, or A, B, C for bulk"
                 value={newFeatureName}
                 onChange={(e) => setNewFeatureName(e.target.value)}
                 onKeyDown={(e) => {
@@ -247,6 +255,8 @@ export function FeatureBoardPage() {
                         className="fb-card"
                         draggable
                         data-dragging={String(drag?.id === f.id)}
+                        data-expanded={String(expandedFeatureId === f.id)}
+                        onClick={() => setExpandedFeatureId(expandedFeatureId === f.id ? null : f.id)}
                         onDragStart={(e) => onDragStart(col.id, f.id, e)}
                         onDragEnd={onDragEnd}
                         onDragOver={(e) => onDragOverCard(e, col.id, idx)}
@@ -257,6 +267,25 @@ export function FeatureBoardPage() {
                           <span>{sessionCount} session{sessionCount !== 1 ? "s" : ""}</span>
                         </div>
                       </div>
+                      {expandedFeatureId === f.id && (
+                        <div className="fb-card-sessions">
+                          {sessions.filter((s) => s.featureId === f.id).length === 0 ? (
+                            <div className="fb-card-session-empty">No sessions yet</div>
+                          ) : (
+                            sessions.filter((s) => s.featureId === f.id).map((s) => (
+                              <div key={s.id} className="fb-card-session-item">
+                                <span className="fb-card-session-title">{s.title}</span>
+                                <div className="fb-card-session-meta">
+                                  {s.commitHash && (
+                                    <span className="fb-card-session-hash">{s.commitHash.slice(0, 7)}</span>
+                                  )}
+                                  <span>{timeAgo(s.createdAt)}</span>
+                                </div>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

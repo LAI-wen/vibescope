@@ -1458,6 +1458,47 @@ button { font: inherit; color: inherit; }
   color: var(--text-mute);
 }
 
+.fb-card[data-expanded="true"] { border-color: var(--border-strong); }
+
+.fb-card-sessions {
+  margin-top: 4px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.fb-card-session-item {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  cursor: default;
+}
+.fb-card-session-item:last-child { border-bottom: none; }
+.fb-card-session-title {
+  font-size: 12px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fb-card-session-meta {
+  font-size: 11px;
+  color: var(--text-mute);
+  display: flex;
+  gap: 8px;
+}
+.fb-card-session-hash {
+  font-family: var(--font-mono, monospace);
+  color: var(--accent);
+}
+.fb-card-session-empty {
+  padding: 8px 10px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
 .fb-col-empty {
   flex: 1;
   display: flex;
