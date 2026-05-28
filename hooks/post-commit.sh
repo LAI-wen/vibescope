@@ -10,50 +10,58 @@ FEATURE_LIST=$(cat ~/.vibescope/projects/current-features.json 2>/dev/null || ec
 RAW_ANALYSIS=$(printf 'You are analysing a git commit for a dev-tracking app.\n\nFeature list (JSON array of {id, name}): %s\nCommit message: %s\nDiff:\n%s\n\nTask:\n1. Write a 2-3 sentence summary of what changed and why.\n2. List every changed file with its changeType and riskLevel.\n3. List any risks.\n4. List concrete next steps.\n5. Feature assignment: if the commit clearly belongs to one of the features above, set featureId to that feature'"'"'s id. If it probably belongs to one but you are not fully confident, set featureId to null and featureGuess to that feature'"'"'s name. If no match, both null.\n\nOutput ONLY valid JSON (no markdown fences):\n{"featureId":null,"featureGuess":null,"summary":"string","changedFiles":[{"path":"string","changeType":"created|modified|deleted","riskLevel":"low|medium|high"}],"risks":[{"title":"string","severity":"low|medium|high","reason":"string"}],"nextSteps":[{"text":"string"}]}' \
   "$FEATURE_LIST" "$COMMIT_MSG" "$DIFF" | claude --print 2>/dev/null)
 
-if [ -z "$RAW_ANALYSIS" ]; then
-    mkdir -p ~/.vibescope/queue
-    ESCAPED_MSG=$(echo "$COMMIT_MSG" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read().strip()))")
-    ESCAPED_NOTE=$(python3 -c "import json; print(json.dumps('Claude was out of quota when this commit landed. Click Fill now after quota resets.'))")
-    cat > ~/.vibescope/queue/${COMMIT_HASH}.json << VIBESCOPE_END
-{"commitHash":"$COMMIT_HASH","commitMessage":$ESCAPED_MSG,"projectDir":"$PROJECT_DIR","status":"pending","analysisNote":$ESCAPED_NOTE,"createdAt":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
-VIBESCOPE_END
-    curl -s -X POST http://localhost:3333/notify --max-time 2 > /dev/null 2>&1 || true
-    exit 0
-fi
+# Use Python for all JSON writing — avoids bash heredoc variable expansion bugs
+# and the pipe+heredoc stdin conflict when parsing Claude's output.
+_VS_HASH="$COMMIT_HASH" \
+_VS_MSG="$COMMIT_MSG" \
+_VS_DIR="$PROJECT_DIR" \
+_VS_RAW="$RAW_ANALYSIS" \
+python3 <<'PY'
+import os, re, json, datetime
 
-# Try to strip markdown code fences and extract the JSON object
-PARSED=$(echo "$RAW_ANALYSIS" | python3 - <<'PY'
-import sys, re, json
-text = sys.stdin.read().strip()
-m = re.search(r'\{.*\}', text, re.DOTALL)
+hash_    = os.environ['_VS_HASH']
+msg      = os.environ['_VS_MSG']
+dir_     = os.environ['_VS_DIR']
+raw      = os.environ.get('_VS_RAW', '').strip()
+created  = datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
+queue    = os.path.expanduser('~/.vibescope/queue')
+os.makedirs(queue, exist_ok=True)
+out      = os.path.join(queue, hash_ + '.json')
+
+def write(data):
+    with open(out, 'w') as f:
+        json.dump(data, f)
+
+if not raw:
+    write({
+        'commitHash': hash_, 'commitMessage': msg, 'projectDir': dir_,
+        'status': 'pending',
+        'analysisNote': 'Claude was out of quota when this commit landed. Click Fill now after quota resets.',
+        'createdAt': created,
+    })
+    raise SystemExit(0)
+
+# Strip markdown fences and extract the JSON object
+analysis = None
+m = re.search(r'\{.*\}', raw, re.DOTALL)
 if m:
     try:
-        obj = json.loads(m.group(0))
-        print(json.dumps(obj), end='')
+        analysis = json.loads(m.group(0))
     except Exception:
         pass
+
+if analysis:
+    write({
+        'commitHash': hash_, 'commitMessage': msg, 'projectDir': dir_,
+        'status': 'done', 'analysis': analysis, 'createdAt': created,
+    })
+else:
+    write({
+        'commitHash': hash_, 'commitMessage': msg, 'projectDir': dir_,
+        'status': 'pending',
+        'analysisNote': raw[:500] if raw else 'Analysis could not be parsed.',
+        'createdAt': created,
+    })
 PY
-)
 
-if [ -z "$PARSED" ]; then
-  # Couldn't parse analysis (e.g. Claude error or non-JSON reply). Write a pending entry with a short note.
-  mkdir -p ~/.vibescope/queue
-  ESCAPED_MSG=$(echo "$COMMIT_MSG" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read().strip()))")
-  ESCAPED_NOTE=$(printf '%s' "$RAW_ANALYSIS" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read().strip()[:1000]))")
-  cat > ~/.vibescope/queue/${COMMIT_HASH}.json << VIBESCOPE_END
-{"commitHash":"$COMMIT_HASH","commitMessage":$ESCAPED_MSG,"projectDir":"$PROJECT_DIR","status":"pending","analysisNote":$ESCAPED_NOTE,"createdAt":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
-VIBESCOPE_END
-  curl -s -X POST http://localhost:3333/notify --max-time 2 > /dev/null 2>&1 || true
-  exit 0
-fi
-
-ANALYSIS=$PARSED
-
-mkdir -p ~/.vibescope/queue
-ESCAPED_MSG=$(echo "$COMMIT_MSG" | python3 -c "import json,sys; print(json.dumps(sys.stdin.read().strip()))")
-cat > ~/.vibescope/queue/${COMMIT_HASH}.json << VIBESCOPE_END
-{"commitHash":"$COMMIT_HASH","commitMessage":$ESCAPED_MSG,"projectDir":"$PROJECT_DIR","status":"done","analysis":$ANALYSIS,"createdAt":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
-VIBESCOPE_END
-
-# Notify queue server to drain immediately (best-effort)
 curl -s -X POST http://localhost:3333/notify --max-time 2 > /dev/null 2>&1 || true
