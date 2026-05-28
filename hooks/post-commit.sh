@@ -10,6 +10,7 @@ fi
 PROJECT_DIR=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 COMMIT_HASH=$(git rev-parse HEAD)
 COMMIT_MSG=$(git log -1 --pretty=%B)
+BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
 DIFF=$(git diff HEAD~1 2>/dev/null || git show HEAD --stat)
 FEATURE_LIST=$(cat ~/.vibescope/projects/current-features.json 2>/dev/null || echo "[]")
 
@@ -24,6 +25,7 @@ RAW_ANALYSIS=$(printf 'You are analysing a git commit for a dev-tracking app.\n\
 _VS_HASH="$COMMIT_HASH" \
 _VS_MSG="$COMMIT_MSG" \
 _VS_DIR="$PROJECT_DIR" \
+_VS_BRANCH="$BRANCH" \
 _VS_RAW="$RAW_ANALYSIS" \
 python3 <<'PY' || true
 import os, json, datetime
@@ -31,6 +33,7 @@ import os, json, datetime
 hash_    = os.environ['_VS_HASH']
 msg      = os.environ['_VS_MSG']
 dir_     = os.environ['_VS_DIR']
+branch   = os.environ.get('_VS_BRANCH', '') or None
 raw      = os.environ.get('_VS_RAW', '').strip()
 created  = datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
 queue    = os.path.expanduser('~/.vibescope/queue')
@@ -57,30 +60,22 @@ def extract_json(s):
                 continue
     return None
 
+base = {'commitHash': hash_, 'commitMessage': msg, 'projectDir': dir_, 'createdAt': created}
+if branch:
+    base['branch'] = branch
+
 if not raw:
-    write({
-        'commitHash': hash_, 'commitMessage': msg, 'projectDir': dir_,
-        'status': 'pending',
-        'analysisNote': 'Claude was out of quota when this commit landed. Click Fill now after quota resets.',
-        'createdAt': created,
-    })
+    write({**base, 'status': 'pending',
+           'analysisNote': 'Claude was out of quota when this commit landed. Click Fill now after quota resets.'})
 else:
     analysis = extract_json(raw)
     if analysis is None:
         log_err(f'JSON parse failed for {hash_[:7]}. raw[:300]={raw[:300]!r}')
 
     if analysis:
-        write({
-            'commitHash': hash_, 'commitMessage': msg, 'projectDir': dir_,
-            'status': 'done', 'analysis': analysis, 'createdAt': created,
-        })
+        write({**base, 'status': 'done', 'analysis': analysis})
     else:
-        write({
-            'commitHash': hash_, 'commitMessage': msg, 'projectDir': dir_,
-            'status': 'pending',
-            'analysisNote': raw[:500],
-            'createdAt': created,
-        })
+        write({**base, 'status': 'pending', 'analysisNote': raw[:500]})
 PY
 
 # Always notify — runs regardless of which branch Python took

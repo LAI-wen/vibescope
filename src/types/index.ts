@@ -59,6 +59,7 @@ export type Session = {
   projectDir?: string;
   featureId?: string;
   featureGuess?: string;
+  branch?: string;
   title: string;
   commitHash?: string;
   commitMessage?: string;

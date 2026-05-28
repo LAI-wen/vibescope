@@ -210,6 +210,26 @@ button { font: inherit; color: inherit; }
 }
 .sb-search-x:hover { color: var(--text); }
 
+.sb-branch-filter {
+  display: flex;
+  gap: 4px;
+  padding: 0 10px 6px;
+  flex-wrap: wrap;
+}
+.sb-branch-chip {
+  padding: 2px 8px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 500;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-mute);
+  cursor: default;
+  white-space: nowrap;
+}
+.sb-branch-chip:hover { border-color: var(--border-strong); color: var(--text-dim); }
+.sb-branch-chip[data-active="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+
 .sb-empty {
   padding: 24px 12px;
   text-align: center;

@@ -24,8 +24,8 @@ let dbPromise: Promise<IDBPDatabase<VibescopeDB>> | null = null;
 
 function getDb() {
   if (!dbPromise) {
-    dbPromise = openDB<VibescopeDB>("vibescope", 1, {
-      upgrade(db, oldVersion) {
+    dbPromise = openDB<VibescopeDB>("vibescope", 2, {
+      async upgrade(db, oldVersion, _newVersion, transaction) {
         if (oldVersion < 1) {
           db.createObjectStore("projects", { keyPath: "id" });
           const featureStore = db.createObjectStore("features", { keyPath: "id" });
@@ -35,6 +35,19 @@ function getDb() {
           sessionStore.createIndex("by-feature", "featureId");
           const errorStore = db.createObjectStore("errors", { keyPath: "id" });
           errorStore.createIndex("by-project", "projectId");
+        }
+        if (oldVersion < 2) {
+          // Strip orphaned feature.tasks field left over from an earlier data model
+          const store = transaction.objectStore("features");
+          let cursor = await store.openCursor();
+          while (cursor) {
+            const f = cursor.value as Record<string, unknown>;
+            if ("tasks" in f) {
+              const { tasks: _removed, ...clean } = f;
+              await cursor.update(clean as Feature);
+            }
+            cursor = await cursor.continue();
+          }
         }
       },
     });

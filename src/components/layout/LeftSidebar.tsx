@@ -7,6 +7,8 @@ import { syncFeatures } from "../../lib/queueReader";
 import { nanoid } from "nanoid";
 import type { Project, Feature, Session, ErrorItem } from "../../types/index";
 
+const REVIEW_PRIORITY: Record<string, number> = { unread: 0, pending: 1, clean: 2, done: 3 };
+
 function reviewStatus(s: Session): "unread" | "pending" | "done" | "clean" {
   if (!s.viewedAt) return "unread";
   const tasks = s.myTasks ?? [];
@@ -41,6 +43,7 @@ export function LeftSidebar() {
   const [errors, setErrors] = useState<ErrorItem[]>([]);
   const [features, setFeatures] = useState<Feature[]>([]);
   const [query, setQuery] = useState("");
+  const [branchFilter, setBranchFilter] = useState<string | null>(null);
   const [projOpen, setProjOpen] = useState(false);
   const [addingProject, setAddingProject] = useState(false);
   const [newProjName, setNewProjName] = useState("");
@@ -108,18 +111,25 @@ export function LeftSidebar() {
     return map;
   }, [features]);
 
-  // Filtered sessions (search)
+  const branches = useMemo(() => {
+    const seen = new Set<string>();
+    for (const s of sessions) if (s.branch) seen.add(s.branch);
+    return [...seen].sort();
+  }, [sessions]);
+
+  // Filtered sessions (search + branch)
   const filtered = useMemo(() => {
-    if (!query.trim()) return sessions;
+    let result = sessions;
+    if (branchFilter) result = result.filter(s => s.branch === branchFilter);
+    if (!query.trim()) return result;
     const q = query.toLowerCase();
-    return sessions.filter(
+    return result.filter(
       (s) =>
         s.title.toLowerCase().includes(q) ||
         (s.commitHash ?? "").toLowerCase().includes(q)
     );
-  }, [query, sessions]);
+  }, [query, sessions, branchFilter]);
 
-  const REVIEW_PRIORITY: Record<string, number> = { unread: 0, pending: 1, clean: 2, done: 3 };
   const sorted = useMemo(
     () => [...filtered].sort((a, b) => REVIEW_PRIORITY[reviewStatus(a)] - REVIEW_PRIORITY[reviewStatus(b)]),
     [filtered]
@@ -405,6 +415,25 @@ export function LeftSidebar() {
           </button>
         )}
       </div>
+
+      {/* Branch filter chips — only when multiple branches exist */}
+      {branches.length > 1 && (
+        <div className="sb-branch-filter">
+          <button
+            className="sb-branch-chip"
+            data-active={String(!branchFilter)}
+            onClick={() => setBranchFilter(null)}
+          >All</button>
+          {branches.map(b => (
+            <button
+              key={b}
+              className="sb-branch-chip"
+              data-active={String(branchFilter === b)}
+              onClick={() => setBranchFilter(branchFilter === b ? null : b)}
+            >{b}</button>
+          ))}
+        </div>
+      )}
 
       {/* Section header */}
       <div className="sb-section-h">
