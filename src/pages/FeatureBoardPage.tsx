@@ -29,7 +29,6 @@ export function FeatureBoardPage() {
 
   useEffect(() => {
     setSelectedFeatureId(null);
-    setNewTaskText("");
     if (!activeProjectId) return;
     Promise.all([
       getFeaturesByProject(activeProjectId),

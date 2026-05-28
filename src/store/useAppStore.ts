@@ -69,10 +69,13 @@ export const useAppStore = create<AppStore>((set) => ({
   setRightCollapsed: (v) => set({ rightCollapsed: v }),
 
   // Theme state
-  theme: "dark",
+  theme: (localStorage.getItem("vs-theme") as "dark" | "light") ?? "dark",
   density: "regular",
   accent: "#5e6ad2",
-  setTheme: (v) => set({ theme: v }),
+  setTheme: (v) => {
+    localStorage.setItem("vs-theme", v);
+    set({ theme: v });
+  },
   setDensity: (v) => set({ density: v }),
   setAccent: (v) => set({ accent: v }),
 
