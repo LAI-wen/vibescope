@@ -102,8 +102,13 @@ export function SessionDetailPage() {
                 commitMessage: session.commitMessage,
               }),
             });
-            const json = await res.json();
-            if (!res.ok || !json.ok) throw new Error(json.error ?? "reanalysis failed");
+            let json: Record<string, unknown>;
+            try {
+              json = await res.json();
+            } catch {
+              throw new Error("Queue server unavailable — make sure VibeScope is running");
+            }
+            if (!res.ok || !json.ok) throw new Error((json.error as string) ?? "reanalysis failed");
             const updated: Session = {
               ...session,
               featureId: json.analysis.featureId ?? undefined,

@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import Icons, { StatusIcon } from "../ui/Icons";
 import { timeAgo } from "../../lib/timeAgo";
 import { useAppStore } from "../../store/useAppStore";
-import { getAllProjects, getSessionsByProject, getErrorsByProject, getFeaturesByProject, putProject } from "../../lib/db";
+import { getAllProjects, getSessionsByProject, getErrorsByProject, getFeaturesByProject, putProject, deleteProject } from "../../lib/db";
 import { syncFeatures } from "../../lib/queueReader";
 import { nanoid } from "nanoid";
 import type { Project, Feature, Session, ErrorItem } from "../../types/index";
@@ -33,6 +33,11 @@ export function LeftSidebar() {
   const [projOpen, setProjOpen] = useState(false);
   const [addingProject, setAddingProject] = useState(false);
   const [newProjName, setNewProjName] = useState("");
+  const [newProjPath, setNewProjPath] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editPath, setEditPath] = useState("");
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Load projects on mount
   useEffect(() => {
@@ -103,9 +108,11 @@ export function LeftSidebar() {
     );
   }, [query, sessions]);
 
-  async function handleAddProject() {
+  function openAddProject() {
     setAddingProject(true);
+    setEditingId(null);
     setNewProjName("");
+    setNewProjPath("");
   }
 
   async function handleConfirmAddProject() {
@@ -114,6 +121,7 @@ export function LeftSidebar() {
     const project: Project = {
       id: nanoid(),
       name,
+      repoPath: newProjPath.trim() || undefined,
       defaultBranch: "main",
       createdAt: new Date().toISOString(),
     };
@@ -122,7 +130,36 @@ export function LeftSidebar() {
     setActiveProjectId(project.id);
     setAddingProject(false);
     setNewProjName("");
+    setNewProjPath("");
     setProjOpen(false);
+  }
+
+  function openEditProject(p: Project) {
+    setEditingId(p.id);
+    setAddingProject(false);
+    setEditName(p.name);
+    setEditPath(p.repoPath ?? "");
+  }
+
+  async function handleConfirmEdit() {
+    if (!editingId) return;
+    const name = editName.trim();
+    if (!name) return;
+    const existing = projects.find((p) => p.id === editingId);
+    if (!existing) return;
+    const updated: Project = { ...existing, name, repoPath: editPath.trim() || undefined };
+    await putProject(updated);
+    setProjects((ps) => ps.map((p) => (p.id === editingId ? updated : p)));
+    setEditingId(null);
+  }
+
+  async function handleDeleteProject(id: string) {
+    await deleteProject(id);
+    const remaining = projects.filter((p) => p.id !== id);
+    setProjects(remaining);
+    if (activeProjectId === id) setActiveProjectId(remaining[0]?.id ?? null);
+    setConfirmDeleteId(null);
+    if (remaining.length === 0) setProjOpen(false);
   }
 
   return (
@@ -172,75 +209,125 @@ export function LeftSidebar() {
             <div className="sb-proj-menu">
               <div className="sb-proj-section">Projects</div>
               {projects.map((p) => (
-                <button
-                  key={p.id}
-                  className="sb-proj-item"
-                  data-active={String(p.id === activeProjectId)}
-                  onClick={() => {
-                    setActiveProjectId(p.id);
-                    setProjOpen(false);
-                  }}
-                >
-                  <div
-                    className="sb-proj-icon"
-                    style={{ background: projectColor(p.name), color: "#fff" }}
-                  >
-                    {p.name[0].toUpperCase()}
-                  </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: 12.5,
-                        color: "var(--text)",
-                        fontWeight: 500,
-                        whiteSpace: "nowrap",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
+                editingId === p.id ? (
+                  <div key={p.id} className="sb-proj-edit-form">
+                    <input
+                      autoFocus
+                      className="sb-proj-input"
+                      placeholder="Project name"
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleConfirmEdit();
+                        if (e.key === "Escape") setEditingId(null);
                       }}
-                    >
-                      {p.name}
-                    </div>
-                    <div style={{ fontSize: 10.5, color: "var(--text-mute)" }}>
-                      {p.defaultBranch}
+                    />
+                    <input
+                      className="sb-proj-input"
+                      placeholder="Repo path (e.g. /Users/you/myproject)"
+                      value={editPath}
+                      onChange={(e) => setEditPath(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleConfirmEdit();
+                        if (e.key === "Escape") setEditingId(null);
+                      }}
+                    />
+                    <div className="sb-proj-edit-actions">
+                      <button className="sb-proj-edit-btn" onClick={() => setEditingId(null)}>
+                        Cancel
+                      </button>
+                      <button className="sb-proj-edit-btn" data-primary="true" onClick={handleConfirmEdit}>
+                        Save
+                      </button>
                     </div>
                   </div>
-                  {p.id === activeProjectId && (
-                    <Icons.Check size={11} stroke="var(--accent)" sw={2.5} />
-                  )}
-                </button>
+                ) : confirmDeleteId === p.id ? (
+                  <div key={p.id} className="sb-proj-edit-form">
+                    <div style={{ fontSize: 12, color: "var(--text-mute)", padding: "2px 0 6px" }}>
+                      Delete <strong style={{ color: "var(--text)" }}>{p.name}</strong>?
+                    </div>
+                    <div className="sb-proj-edit-actions">
+                      <button className="sb-proj-edit-btn" onClick={() => setConfirmDeleteId(null)}>
+                        Cancel
+                      </button>
+                      <button className="sb-proj-edit-btn" data-danger="true" onClick={() => handleDeleteProject(p.id)}>
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div key={p.id} className="sb-proj-item-wrap">
+                    <button
+                      className="sb-proj-item"
+                      data-active={String(p.id === activeProjectId)}
+                      onClick={() => { setActiveProjectId(p.id); setProjOpen(false); setEditingId(null); }}
+                    >
+                      <div className="sb-proj-icon" style={{ background: projectColor(p.name), color: "#fff" }}>
+                        {p.name[0].toUpperCase()}
+                      </div>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="sb-proj-item-name">{p.name}</div>
+                        <div className="sb-proj-item-sub">
+                          {p.repoPath ? p.repoPath.replace(/.*\//, "…/") : p.defaultBranch}
+                        </div>
+                      </div>
+                      {p.id === activeProjectId && <Icons.Check size={11} stroke="var(--accent)" sw={2.5} />}
+                    </button>
+                    <div className="sb-proj-item-actions">
+                      <button
+                        className="sb-proj-icon-btn"
+                        title="Edit"
+                        onClick={(e) => { e.stopPropagation(); openEditProject(p); }}
+                      >
+                        <Icons.Edit size={11} />
+                      </button>
+                      <button
+                        className="sb-proj-icon-btn"
+                        title="Delete"
+                        onClick={(e) => { e.stopPropagation(); setConfirmDeleteId(p.id); setEditingId(null); }}
+                      >
+                        <Icons.Trash size={11} />
+                      </button>
+                    </div>
+                  </div>
+                )
               ))}
               <div className="fpicker-divider"></div>
               {addingProject ? (
-                <div style={{ padding: "6px 10px", display: "flex", gap: 6 }}>
+                <div className="sb-proj-edit-form">
                   <input
                     autoFocus
                     className="sb-proj-input"
-                    placeholder="Project name…"
+                    placeholder="Project name"
                     value={newProjName}
                     onChange={(e) => setNewProjName(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") handleConfirmAddProject();
-                      if (e.key === "Escape") { setAddingProject(false); setNewProjName(""); }
+                      if (e.key === "Escape") setAddingProject(false);
                     }}
                   />
-                  <button
-                    className="sb-proj-item"
-                    style={{ padding: "0 8px", flexShrink: 0 }}
-                    onClick={handleConfirmAddProject}
-                  >
-                    Add
-                  </button>
+                  <input
+                    className="sb-proj-input"
+                    placeholder="Repo path (e.g. /Users/you/myproject)"
+                    value={newProjPath}
+                    onChange={(e) => setNewProjPath(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleConfirmAddProject();
+                      if (e.key === "Escape") setAddingProject(false);
+                    }}
+                  />
+                  <div className="sb-proj-edit-actions">
+                    <button className="sb-proj-edit-btn" onClick={() => setAddingProject(false)}>
+                      Cancel
+                    </button>
+                    <button className="sb-proj-edit-btn" data-primary="true" onClick={handleConfirmAddProject}>
+                      Create
+                    </button>
+                  </div>
                 </div>
               ) : (
-                <button
-                  className="sb-proj-item"
-                  style={{ color: "var(--text-mute)" }}
-                  onClick={handleAddProject}
-                >
-                  <div
-                    className="sb-proj-icon"
-                    style={{ background: "var(--surface-2)", color: "var(--text-mute)" }}
-                  >
+                <button className="sb-proj-item" style={{ color: "var(--text-mute)" }} onClick={openAddProject}>
+                  <div className="sb-proj-icon" style={{ background: "var(--surface-2)", color: "var(--text-mute)" }}>
                     <Icons.Plus size={11} />
                   </div>
                   <span>Add project…</span>

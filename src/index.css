@@ -2522,8 +2522,84 @@ button { font: inherit; color: inherit; }
 }
 .sb-proj-item:hover { background: var(--hover); }
 .sb-proj-item[data-active="true"] { background: color-mix(in oklab, var(--accent) 8%, transparent); }
-.sb-proj-input {
+.sb-proj-item-name {
+  font-size: 12.5px;
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sb-proj-item-sub { font-size: 10.5px; color: var(--text-mute); }
+
+/* Project item row with edit/delete actions */
+.sb-proj-item-wrap {
+  display: flex;
+  align-items: center;
+  position: relative;
+}
+.sb-proj-item-wrap .sb-proj-item {
   flex: 1;
+  min-width: 0;
+}
+.sb-proj-item-actions {
+  display: none;
+  gap: 2px;
+  padding-right: 6px;
+  flex-shrink: 0;
+}
+.sb-proj-item-wrap:hover .sb-proj-item-actions { display: flex; }
+.sb-proj-icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: transparent;
+  border: none;
+  color: var(--text-mute);
+  cursor: pointer;
+  padding: 0;
+}
+.sb-proj-icon-btn:hover { background: var(--surface-2); color: var(--text); }
+
+/* Inline add/edit form */
+.sb-proj-edit-form {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sb-proj-edit-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.sb-proj-edit-btn {
+  font-size: 12px;
+  padding: 4px 12px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+.sb-proj-edit-btn:hover { background: var(--hover); }
+.sb-proj-edit-btn[data-primary="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.sb-proj-edit-btn[data-primary="true"]:hover { opacity: 0.88; }
+.sb-proj-edit-btn[data-danger="true"] {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+.sb-proj-edit-btn[data-danger="true"]:hover { opacity: 0.88; }
+.sb-proj-input {
+  width: 100%;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 5px;
@@ -2531,7 +2607,7 @@ button { font: inherit; color: inherit; }
   font-size: 12.5px;
   padding: 5px 8px;
   outline: none;
-  min-width: 0;
+  box-sizing: border-box;
 }
 .sb-proj-input:focus { border-color: var(--accent); }
 

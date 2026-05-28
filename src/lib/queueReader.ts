@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid";
-import { putSession } from "./db";
+import { putSession, getAllProjects } from "./db";
 import type { Feature, Session } from "../types/index";
 
 export function syncFeatures(features: Feature[]): void {
@@ -31,8 +31,9 @@ type QueueItem = {
 };
 
 export async function drainQueue(activeProjectId: string | null): Promise<number> {
-  if (!activeProjectId) return 0;
   let res: Response;
+  // Load all projects so we can match by repoPath
+  const allProjects = await getAllProjects().catch(() => []);
   try {
     res = await fetch("http://localhost:3333/api/queue");
   } catch {
@@ -54,9 +55,16 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
     try {
       const isPending = data.status === "pending" || !data.analysis;
       const analysis = data.analysis;
+      // Match commit's projectDir to a project's repoPath; fall back to activeProjectId
+      const matchedProject = allProjects.find(
+        (p) => p.repoPath && data.projectDir &&
+               p.repoPath.replace(/\/$/, "") === data.projectDir.replace(/\/$/, "")
+      );
+      const resolvedProjectId = matchedProject?.id ?? activeProjectId;
+      if (!resolvedProjectId) { continue; }
       const session: Session = {
         id: data.commitHash,
-        projectId: activeProjectId,
+        projectId: resolvedProjectId,
         projectDir: data.projectDir,
         featureId: analysis?.featureId ?? undefined,
         featureGuess: analysis?.featureGuess ?? undefined,

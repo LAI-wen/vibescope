@@ -18,6 +18,10 @@ export default defineConfig({
   },
   renderer: {
     root: ".",
+    server: {
+      port: 5173,
+      strictPort: true,
+    },
     build: {
       rollupOptions: {
         input: { index: "index.html" },

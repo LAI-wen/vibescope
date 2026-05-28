@@ -6,6 +6,7 @@ export type ErrorStatus = "open" | "fixed" | "ignored";
 export type Project = {
   id: string;
   name: string;
+  repoPath?: string;
   repoUrl?: string;
   defaultBranch: string;
   claudeMdPath?: string;

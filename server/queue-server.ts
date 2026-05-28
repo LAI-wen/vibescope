@@ -227,6 +227,16 @@ app.delete("/api/queue/:file", (req, res) => {
   res.json({ ok: true });
 });
 
+// Catch-all: always return JSON so clients never receive an HTML error page
+app.use((_req: express.Request, res: express.Response) => {
+  res.status(404).json({ error: "not found" });
+});
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error("[queue-server error]", err);
+  res.status(500).json({ error: err?.message ?? "internal server error" });
+});
+
 export function startServer(): void {
   app.listen(PORT, () => {
     console.log(`VibeScope queue server at http://localhost:${PORT}`);
