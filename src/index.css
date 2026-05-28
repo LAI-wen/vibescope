@@ -133,11 +133,18 @@ button { font: inherit; color: inherit; }
   overflow: hidden;
 }
 .sb-top {
-  padding: 14px 12px 8px;
+  padding: 36px 12px 8px;
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   gap: 10px;
+  -webkit-app-region: drag;
+}
+/* Interactive elements inside the drag area must opt out */
+.sb-top button,
+.sb-top input,
+.sb-top a {
+  -webkit-app-region: no-drag;
 }
 
 /* Today overview mini-card */
@@ -485,6 +492,12 @@ button { font: inherit; color: inherit; }
   padding: 0 18px;
   border-bottom: 1px solid var(--border);
   gap: 14px;
+  -webkit-app-region: drag;
+}
+.topbar button,
+.topbar input,
+.topbar a {
+  -webkit-app-region: no-drag;
 }
 .crumbs {
   display: flex;
@@ -2509,6 +2522,18 @@ button { font: inherit; color: inherit; }
 }
 .sb-proj-item:hover { background: var(--hover); }
 .sb-proj-item[data-active="true"] { background: color-mix(in oklab, var(--accent) 8%, transparent); }
+.sb-proj-input {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text);
+  font-size: 12.5px;
+  padding: 5px 8px;
+  outline: none;
+  min-width: 0;
+}
+.sb-proj-input:focus { border-color: var(--accent); }
 
 /* ── First-run: sidebar waiting state ────────────────── */
 .sb-firstrun {

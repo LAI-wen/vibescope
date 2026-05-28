@@ -72,7 +72,9 @@ app.get("/api/queue", (_req, res) => {
 });
 
 const PROJECTS_DIR = path.join(os.homedir(), ".vibescope", "projects");
-const HOOK_SRC = path.join(import.meta.dirname ?? __dirname, "../hooks/post-commit.sh");
+// Resolve hook source relative to this file's directory (works in tsx, Electron CJS, and ESM)
+const _dir = typeof __dirname !== "undefined" ? __dirname : new URL(".", import.meta.url).pathname;
+const HOOK_SRC = path.resolve(_dir, "../hooks/post-commit.sh");
 
 type AnalysisResult = {
   featureId: string | null;
@@ -225,6 +227,13 @@ app.delete("/api/queue/:file", (req, res) => {
   res.json({ ok: true });
 });
 
-app.listen(PORT, () => {
-  console.log(`VibeScope queue server at http://localhost:${PORT}`);
-});
+export function startServer(): void {
+  app.listen(PORT, () => {
+    console.log(`VibeScope queue server at http://localhost:${PORT}`);
+  });
+}
+
+// When run directly via tsx (not imported by Electron), start immediately
+if (require.main === module || (typeof process !== "undefined" && process.argv[1]?.endsWith("queue-server.ts"))) {
+  startServer();
+}

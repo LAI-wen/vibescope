@@ -90,17 +90,23 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
 
   // Send macOS notification for each new session
   for (const s of newSessions) {
-    const highRisks = s.risks.filter((r) => r.severity === "high").length;
+    const highRisks = (s.risks ?? []).filter((r) => r.severity === "high").length;
     const body = s.status === "pending"
       ? s.analysisNote ?? "Analysis pending until Claude quota returns"
       : highRisks > 0
         ? `${highRisks} high-risk file${highRisks > 1 ? "s" : ""} changed — tap to review`
-        : s.summary.slice(0, 80);
-    fetch("http://localhost:3333/api/notify-os", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: s.title, body, subtitle: "VibeScope" }),
-    }).catch(() => {/* best-effort */});
+        : (s.summary ?? "").slice(0, 80);
+    // In Electron: use native IPC. In browser: fall back to server osascript endpoint.
+    const electronAPI = (window as unknown as { electronAPI?: { notifyOS: (t: string, b: string) => void } }).electronAPI;
+    if (electronAPI) {
+      electronAPI.notifyOS(s.title, body);
+    } else {
+      fetch("http://localhost:3333/api/notify-os", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: s.title, body }),
+      }).catch(() => {/* best-effort */});
+    }
   }
 
   return processed;

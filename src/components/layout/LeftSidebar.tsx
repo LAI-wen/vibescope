@@ -31,6 +31,8 @@ export function LeftSidebar() {
   const [features, setFeatures] = useState<Feature[]>([]);
   const [query, setQuery] = useState("");
   const [projOpen, setProjOpen] = useState(false);
+  const [addingProject, setAddingProject] = useState(false);
+  const [newProjName, setNewProjName] = useState("");
 
   // Load projects on mount
   useEffect(() => {
@@ -102,7 +104,12 @@ export function LeftSidebar() {
   }, [query, sessions]);
 
   async function handleAddProject() {
-    const name = prompt("Project name:");
+    setAddingProject(true);
+    setNewProjName("");
+  }
+
+  async function handleConfirmAddProject() {
+    const name = newProjName.trim();
     if (!name) return;
     const project: Project = {
       id: nanoid(),
@@ -113,6 +120,8 @@ export function LeftSidebar() {
     await putProject(project);
     setProjects((ps) => [...ps, project]);
     setActiveProjectId(project.id);
+    setAddingProject(false);
+    setNewProjName("");
     setProjOpen(false);
   }
 
@@ -201,19 +210,42 @@ export function LeftSidebar() {
                 </button>
               ))}
               <div className="fpicker-divider"></div>
-              <button
-                className="sb-proj-item"
-                style={{ color: "var(--text-mute)" }}
-                onClick={handleAddProject}
-              >
-                <div
-                  className="sb-proj-icon"
-                  style={{ background: "var(--surface-2)", color: "var(--text-mute)" }}
-                >
-                  <Icons.Plus size={11} />
+              {addingProject ? (
+                <div style={{ padding: "6px 10px", display: "flex", gap: 6 }}>
+                  <input
+                    autoFocus
+                    className="sb-proj-input"
+                    placeholder="Project name…"
+                    value={newProjName}
+                    onChange={(e) => setNewProjName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleConfirmAddProject();
+                      if (e.key === "Escape") { setAddingProject(false); setNewProjName(""); }
+                    }}
+                  />
+                  <button
+                    className="sb-proj-item"
+                    style={{ padding: "0 8px", flexShrink: 0 }}
+                    onClick={handleConfirmAddProject}
+                  >
+                    Add
+                  </button>
                 </div>
-                <span>Add project…</span>
-              </button>
+              ) : (
+                <button
+                  className="sb-proj-item"
+                  style={{ color: "var(--text-mute)" }}
+                  onClick={handleAddProject}
+                >
+                  <div
+                    className="sb-proj-icon"
+                    style={{ background: "var(--surface-2)", color: "var(--text-mute)" }}
+                  >
+                    <Icons.Plus size={11} />
+                  </div>
+                  <span>Add project…</span>
+                </button>
+              )}
             </div>
           )}
         </div>

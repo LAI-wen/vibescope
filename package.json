@@ -2,13 +2,38 @@
   "name": "vibescope",
   "private": true,
   "version": "0.1.0",
-  "type": "module",
+  "main": "out/main/index.js",
   "scripts": {
-    "dev": "concurrently \"vite\" \"tsx server/queue-server.ts\" --names \"vite,queue\" --prefix-colors \"cyan,yellow\"",
-    "dev:ui": "vite",
+    "dev": "env -u ELECTRON_RUN_AS_NODE electron-vite dev",
+    "dev:web": "concurrently \"vite\" \"tsx server/queue-server.ts\" --names \"vite,queue\" --prefix-colors \"cyan,yellow\"",
     "dev:queue": "tsx server/queue-server.ts",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "build": "electron-vite build",
+    "build:web": "tsc -b && vite build",
+    "preview": "electron-vite preview",
+    "dist": "npm run build && electron-builder"
+  },
+  "build": {
+    "appId": "dev.vibescope.app",
+    "productName": "VibeScope",
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ]
+    },
+    "files": [
+      "out/**/*",
+      "hooks/**/*"
+    ],
+    "directories": {
+      "output": "release"
+    }
   },
   "dependencies": {
     "clsx": "^2.1.1",
@@ -28,6 +53,9 @@
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.5.0",
     "concurrently": "^9.2.1",
+    "electron": "^33.4.11",
+    "electron-builder": "^26.8.1",
+    "electron-vite": "^5.0.0",
     "express": "^5.2.1",
     "tailwindcss": "^4.1.7",
     "ts-node": "^10.9.2",
