@@ -1117,6 +1117,25 @@ button { font: inherit; color: inherit; }
   letter-spacing: 0.06em;
   margin-bottom: 2px;
 }
+.my-take-ai-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  padding: 4px 0;
+  font-size: 11px;
+  color: var(--text-mute);
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+}
+.my-take-ai-toggle:hover { color: var(--text-dim); }
+.my-take-ai-badge {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--green);
+}
 .my-take-ai-row {
   display: flex;
   align-items: flex-start;

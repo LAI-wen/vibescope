@@ -460,6 +460,7 @@ function MyTake({
   const [note, setNote] = useState(session.myNote ?? "");
   const [newItem, setNewItem] = useState("");
   const [open, setOpen] = useState(!!(session.myNote || (session.myTasks?.length ?? 0) > 0));
+  const [aiExpanded, setAiExpanded] = useState(false);
 
   function saveNote() {
     const trimmed = note.trim() || undefined;
@@ -524,22 +525,7 @@ function MyTake({
           onBlur={saveNote}
         />
 
-        {session.nextSteps.length > 0 && (
-          <div className="my-take-section">
-            <div className="my-take-section-h">From AI — pick what matters</div>
-            {session.nextSteps.map((step) => (
-              <div key={step.id} className="my-take-ai-row">
-                <span className="my-take-ai-text">{step.text}</span>
-                {aiAddedTexts.has(step.text) ? (
-                  <span className="my-take-ai-added">✓ Added</span>
-                ) : (
-                  <button className="btn" onClick={() => addFromAI(step)}>+ Add</button>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
+        {/* My action items — primary */}
         {(session.myTasks ?? []).length > 0 && (
           <div className="my-take-section">
             <div className="my-take-section-h">My action items</div>
@@ -566,6 +552,35 @@ function MyTake({
             if (e.key === "Escape") setNewItem("");
           }}
         />
+
+        {/* AI suggestions — collapsible, secondary */}
+        {session.nextSteps.length > 0 && (
+          <div className="my-take-section">
+            <button
+              className="my-take-ai-toggle"
+              onClick={() => setAiExpanded((v) => !v)}
+            >
+              <Icons.Chevron
+                size={10}
+                style={{ transform: aiExpanded ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 150ms" }}
+              />
+              <span>AI suggestions ({session.nextSteps.length})</span>
+              {aiAddedTexts.size > 0 && (
+                <span className="my-take-ai-badge">{aiAddedTexts.size} added</span>
+              )}
+            </button>
+            {aiExpanded && session.nextSteps.map((step) => (
+              <div key={step.id} className="my-take-ai-row">
+                <span className="my-take-ai-text">{step.text}</span>
+                {aiAddedTexts.has(step.text) ? (
+                  <span className="my-take-ai-added">✓ Added</span>
+                ) : (
+                  <button className="btn" onClick={() => addFromAI(step)}>+ Add</button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );
