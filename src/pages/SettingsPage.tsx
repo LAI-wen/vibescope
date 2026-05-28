@@ -1,9 +1,7 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Icons from "../components/ui/Icons";
 import { useAppStore } from "../store/useAppStore";
-import { getAllProjects, putProject } from "../lib/db";
 import { QUEUE_SERVER } from "../lib/config";
-import type { Project } from "../types/index";
 
 const POST_COMMIT_HOOK = `#!/bin/bash
 set -e
@@ -79,72 +77,7 @@ function CopyButton({ text }: { text: string }) {
 
 const ACCENT_OPTIONS = ["#5e6ad2", "#7c3aed", "#06b6d4", "#22c55e", "#f97316", "#ef4444"];
 
-type Tab = "project" | "hooks" | "appearance";
-
-// ── Project Tab ───────────────────────────────────────────
-interface ProjectTabProps {
-  project: Project | null;
-  name: string;
-  setName: (v: string) => void;
-  repoUrl: string;
-  setRepoUrl: (v: string) => void;
-  saved: boolean;
-  handleSave: () => void;
-}
-
-function ProjectTab({ project, name, setName, repoUrl, setRepoUrl, saved, handleSave }: ProjectTabProps) {
-  if (!project) {
-    return (
-      <div className="st-section">
-        <p style={{ fontSize: 13, color: "var(--text-mute)" }}>Select a project from the sidebar.</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="st-section">
-      <div className="st-field">
-        <label className="st-field-label">Project name</label>
-        <input className="st-input" value={name} onChange={e => setName(e.target.value)}/>
-        <div className="st-field-hint">Shown in the sidebar.</div>
-      </div>
-
-      <div className="st-field">
-        <label className="st-field-label">GitHub repository</label>
-        <input className="st-input mono" value={repoUrl} onChange={e => setRepoUrl(e.target.value)}
-               placeholder="https://github.com/user/repo"/>
-        <div className="st-field-hint">Optional. When set, commit hashes link to GitHub.</div>
-      </div>
-
-      <div className="st-field">
-        <label className="st-field-label">Local repo path</label>
-        <div style={{ display: "flex", gap: 8 }}>
-          <input className="st-input mono" value={project.repoPath ?? ""} readOnly
-                 placeholder="/Users/you/code/my-project" style={{ flex: 1, color: "var(--text-mute)" }}/>
-          <button className="btn" onClick={async () => {
-            const p = await window.electronAPI?.pickFolder();
-            if (p) {
-              const updated = { ...project, repoPath: p };
-              await putProject(updated);
-              setProject(updated);
-            }
-          }}>Browse…</button>
-        </div>
-        <div className="st-field-hint">Used by the hook installer and diff viewer.</div>
-      </div>
-
-      <div className="st-field">
-        <label className="st-field-label">Default branch</label>
-        <input className="st-input mono" value={project.defaultBranch ?? "main"} readOnly
-               style={{ maxWidth: 220, color: "var(--text-mute)" }}/>
-      </div>
-
-      <button className="btn" data-variant="primary" onClick={handleSave}>
-        {saved ? <><Icons.Check size={12}/> Saved!</> : "Save changes"}
-      </button>
-    </div>
-  );
-}
+type Tab = "hooks" | "appearance";
 
 // ── Hooks Tab ─────────────────────────────────────────────
 function HooksTab() {
@@ -333,68 +266,22 @@ function AppearanceTab() {
 
 // ── Main Page ─────────────────────────────────────────────
 export function SettingsPage() {
-  const { activeProjectId } = useAppStore();
-  const [tab, setTab] = useState<Tab>("project");
-  const [project, setProject] = useState<Project | null>(null);
-  const [name, setName] = useState("");
-  const [repoUrl, setRepoUrl] = useState("");
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    if (!activeProjectId) {
-      setProject(null);
-      setName("");
-      setRepoUrl("");
-      return;
-    }
-    let cancelled = false;
-    getAllProjects().then((ps) => {
-      if (cancelled) return;
-      const p = ps.find((p) => p.id === activeProjectId) ?? null;
-      setProject(p);
-      setName(p?.name ?? "");
-      setRepoUrl(p?.repoUrl ?? "");
-    });
-    return () => { cancelled = true; };
-  }, [activeProjectId]);
-
-  async function handleSave() {
-    if (!project) return;
-    const updated: Project = { ...project, name, repoUrl: repoUrl || undefined };
-    try {
-      await putProject(updated);
-      setProject(updated);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2000);
-    } catch { /* silently fail */ }
-  }
+  const [tab, setTab] = useState<Tab>("hooks");
 
   return (
     <div className="page">
       <div className="page-h" style={{ borderBottom: 0, paddingBottom: 0, marginBottom: 14 }}>
         <div>
           <div className="sub">Settings</div>
-          <div className="title">Project &amp; hooks</div>
+          <div className="title">App settings</div>
         </div>
       </div>
 
       <div className="st-tabs">
-        <button className="st-tab" data-active={String(tab === "project")} onClick={() => setTab("project")}>Project</button>
         <button className="st-tab" data-active={String(tab === "hooks")} onClick={() => setTab("hooks")}>Hook Setup</button>
         <button className="st-tab" data-active={String(tab === "appearance")} onClick={() => setTab("appearance")}>Appearance</button>
       </div>
 
-      {tab === "project" && (
-        <ProjectTab
-          project={project}
-          name={name}
-          setName={setName}
-          repoUrl={repoUrl}
-          setRepoUrl={setRepoUrl}
-          saved={saved}
-          handleSave={handleSave}
-        />
-      )}
       {tab === "hooks" && <HooksTab/>}
       {tab === "appearance" && <AppearanceTab/>}
     </div>

@@ -51,7 +51,9 @@ export function LeftSidebar() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
   const [editPath, setEditPath] = useState("");
+  const [editUrl, setEditUrl] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const lastSyncKey = useRef("");
 
   // Load projects on mount — restore last-used project from localStorage
   useEffect(() => {
@@ -77,7 +79,11 @@ export function LeftSidebar() {
         setSessions(sess);
         setErrors(errs);
         setFeatures(feats);
-        syncFeatures(feats);
+        const syncKey = feats.map((f) => `${f.id}:${f.name}:${f.status}`).join(",");
+        if (syncKey !== lastSyncKey.current) {
+          lastSyncKey.current = syncKey;
+          syncFeatures(feats);
+        }
       });
     refresh();
     const interval = setInterval(refresh, 2000);
@@ -174,6 +180,7 @@ export function LeftSidebar() {
     setAddingProject(false);
     setEditName(p.name);
     setEditPath(p.repoPath ?? "");
+    setEditUrl(p.repoUrl ?? "");
   }
 
   async function handleConfirmEdit() {
@@ -182,7 +189,7 @@ export function LeftSidebar() {
     if (!name) return;
     const existing = projects.find((p) => p.id === editingId);
     if (!existing) return;
-    const updated: Project = { ...existing, name, repoPath: editPath.trim() || undefined };
+    const updated: Project = { ...existing, name, repoPath: editPath.trim() || undefined, repoUrl: editUrl.trim() || undefined };
     await putProject(updated);
     setProjects((ps) => ps.map((p) => (p.id === editingId ? updated : p)));
     setEditingId(null);
@@ -274,6 +281,16 @@ export function LeftSidebar() {
                         if (p) setEditPath(p);
                       }}>…</button>
                     </div>
+                    <input
+                      className="sb-proj-input"
+                      placeholder="GitHub URL (optional)"
+                      value={editUrl}
+                      onChange={(e) => setEditUrl(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleConfirmEdit();
+                        if (e.key === "Escape") setEditingId(null);
+                      }}
+                    />
                     <div className="sb-proj-edit-actions">
                       <button className="sb-proj-edit-btn" onClick={() => setEditingId(null)}>
                         Cancel
