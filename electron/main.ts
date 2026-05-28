@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Notification, ipcMain, shell } from "electron";
+import { app, BrowserWindow, Notification, ipcMain, shell, dialog } from "electron";
 import path from "path";
 import { startServer } from "../server/queue-server";
 
@@ -40,6 +40,14 @@ app.whenReady().then(() => {
     if (Notification.isSupported()) {
       new Notification({ title, body, subtitle: "VibeScope" }).show();
     }
+  });
+
+  ipcMain.handle("pick-folder", async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const result = await dialog.showOpenDialog(win!, {
+      properties: ["openDirectory"],
+    });
+    return result.canceled ? null : result.filePaths[0];
   });
 
   startServer();

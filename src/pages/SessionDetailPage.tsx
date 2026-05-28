@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
+import { marked } from "marked";
 import Icons, { StatusIcon } from "../components/ui/Icons";
 import { timeAgo } from "../lib/timeAgo";
 import { buildHeatmap } from "../lib/heatmap";
@@ -64,9 +65,9 @@ export function SessionDetailPage() {
     getFeaturesByProject(activeProjectId).then(setFeatures);
   }, [activeProjectId]);
 
-  // Auto-mark session as viewed on first open
+  // Auto-mark session as viewed on first open (any non-analyzing status)
   useEffect(() => {
-    if (!session || session.status !== "done" || session.viewedAt) return;
+    if (!session || session.status === "analyzing" || session.viewedAt) return;
     const viewed = { ...session, viewedAt: new Date().toISOString() };
     setSession(viewed);
     putSession(viewed);
@@ -469,13 +470,20 @@ function MyTake({
   const [newItem, setNewItem] = useState("");
   const [open, setOpen] = useState(!!(session.myNote || (session.myTasks?.length ?? 0) > 0));
   const [aiExpanded, setAiExpanded] = useState(false);
+  const [noteEditing, setNoteEditing] = useState(false);
 
   useEffect(() => {
     setNote(session.myNote ?? "");
     setOpen(!!(session.myNote || (session.myTasks?.length ?? 0) > 0));
     setAiExpanded(false);
     setNewItem("");
+    setNoteEditing(false);
   }, [session.id]);
+
+  const noteHtml = useMemo(
+    () => (note.trim() ? (marked.parse(note, { async: false }) as string) : ""),
+    [note]
+  );
 
   function saveNote() {
     const trimmed = note.trim() || undefined;
@@ -490,9 +498,10 @@ function MyTake({
     onUpdate({ ...session, myTasks: [...(session.myTasks ?? []), task] });
   }
 
-  function addOwn(text: string) {
-    const task: MyTask = { id: crypto.randomUUID(), text, done: false, fromAI: false };
-    onUpdate({ ...session, myTasks: [...(session.myTasks ?? []), task] });
+  function addOwn(raw: string) {
+    const items = raw.split(";").map(s => s.trim()).filter(Boolean);
+    const newTasks: MyTask[] = items.map(text => ({ id: crypto.randomUUID(), text, done: false, fromAI: false }));
+    onUpdate({ ...session, myTasks: [...(session.myTasks ?? []), ...newTasks] });
   }
 
   function toggleTask(id: string) {
@@ -532,13 +541,23 @@ function MyTake({
         <span className="sub">your decisions</span>
       </div>
       <div className="card-body my-take-body">
-        <textarea
-          className="my-take-note"
-          placeholder="What I'm thinking…"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          onBlur={saveNote}
-        />
+        {noteEditing || !note.trim() ? (
+          <textarea
+            className="my-take-note"
+            placeholder="What I'm thinking… (supports Markdown)"
+            value={note}
+            autoFocus={noteEditing}
+            onChange={(e) => setNote(e.target.value)}
+            onBlur={() => { saveNote(); setNoteEditing(false); }}
+          />
+        ) : (
+          <div
+            className="my-take-note-preview"
+            onDoubleClick={() => setNoteEditing(true)}
+            title="Double-click to edit"
+            dangerouslySetInnerHTML={{ __html: noteHtml }}
+          />
+        )}
 
         {/* My action items — primary */}
         {(session.myTasks ?? []).length > 0 && (
@@ -571,19 +590,27 @@ function MyTake({
         {/* AI suggestions — collapsible, secondary */}
         {session.nextSteps.length > 0 && (
           <div className="my-take-section">
-            <button
-              className="my-take-ai-toggle"
-              onClick={() => setAiExpanded((v) => !v)}
-            >
-              <Icons.Chevron
-                size={10}
-                style={{ transform: aiExpanded ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 150ms" }}
-              />
-              <span>AI suggestions ({session.nextSteps.length})</span>
-              {aiAddedTexts.size > 0 && (
-                <span className="my-take-ai-badge">{aiAddedTexts.size} added</span>
+            <div className="my-take-ai-toggle-row">
+              <button
+                className="my-take-ai-toggle"
+                onClick={() => setAiExpanded((v) => !v)}
+              >
+                <Icons.Chevron
+                  size={10}
+                  style={{ transform: aiExpanded ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 150ms" }}
+                />
+                <span>AI suggestions ({session.nextSteps.length})</span>
+                {aiAddedTexts.size > 0 && (
+                  <span className="my-take-ai-badge">{aiAddedTexts.size} added</span>
+                )}
+              </button>
+              {aiAddedTexts.size < session.nextSteps.length && (
+                <button className="btn" style={{ fontSize: 11 }}
+                  onClick={() => session.nextSteps.forEach(s => addFromAI(s))}>
+                  Add all
+                </button>
               )}
-            </button>
+            </div>
             {aiExpanded && session.nextSteps.map((step) => (
               <div key={step.id} className="my-take-ai-row">
                 <span className="my-take-ai-text">{step.text}</span>

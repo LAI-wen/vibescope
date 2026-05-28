@@ -1135,6 +1135,24 @@ button { font: inherit; color: inherit; }
 }
 .my-take-note:focus { border-color: var(--accent); }
 .my-take-note::placeholder { color: var(--text-faint); }
+.my-take-note-preview {
+  min-height: 36px;
+  padding: 8px 10px;
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.6;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  cursor: text;
+}
+.my-take-note-preview:hover { border-color: var(--border); background: var(--surface-2); }
+.my-take-note-preview p { margin: 0 0 6px; }
+.my-take-note-preview p:last-child { margin-bottom: 0; }
+.my-take-note-preview ul, .my-take-note-preview ol { margin: 0 0 6px; padding-left: 18px; }
+.my-take-note-preview li { margin-bottom: 2px; }
+.my-take-note-preview code { font-family: var(--font-mono); font-size: 11.5px; background: var(--surface-2); padding: 1px 4px; border-radius: 3px; }
+.my-take-note-preview strong { font-weight: 600; }
+.my-take-ai-toggle-row { display: flex; align-items: center; gap: 8px; }
 .my-take-section { display: flex; flex-direction: column; gap: 4px; }
 .my-take-section-h {
   font-size: 10px;
@@ -1154,7 +1172,7 @@ button { font: inherit; color: inherit; }
   font-size: 11px;
   color: var(--text-mute);
   cursor: pointer;
-  width: 100%;
+  flex: 1;
   text-align: left;
 }
 .my-take-ai-toggle:hover { color: var(--text-dim); }

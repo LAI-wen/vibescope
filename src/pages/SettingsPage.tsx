@@ -117,6 +117,23 @@ function ProjectTab({ project, name, setName, repoUrl, setRepoUrl, saved, handle
       </div>
 
       <div className="st-field">
+        <label className="st-field-label">Local repo path</label>
+        <div style={{ display: "flex", gap: 8 }}>
+          <input className="st-input mono" value={project.repoPath ?? ""} readOnly
+                 placeholder="/Users/you/code/my-project" style={{ flex: 1, color: "var(--text-mute)" }}/>
+          <button className="btn" onClick={async () => {
+            const p = await (window as any).electronAPI?.pickFolder?.();
+            if (p) {
+              const updated = { ...project, repoPath: p };
+              await putProject(updated);
+              setProject(updated);
+            }
+          }}>Browse…</button>
+        </div>
+        <div className="st-field-hint">Used by the hook installer and diff viewer.</div>
+      </div>
+
+      <div className="st-field">
         <label className="st-field-label">Default branch</label>
         <input className="st-input mono" value={project.defaultBranch ?? "main"} readOnly
                style={{ maxWidth: 220, color: "var(--text-mute)" }}/>
@@ -142,7 +159,6 @@ function HooksTab() {
     setPort(p);
     localStorage.setItem("vs-queue-port", p);
     setPortSaved(true);
-    setTimeout(() => setPortSaved(false), 2000);
   }
 
   async function handleInstall() {
@@ -181,6 +197,10 @@ function HooksTab() {
             onChange={e => { setRepoPath(e.target.value); setInstallState("idle"); }}
             style={{ flex: 1 }}
           />
+          <button className="btn" onClick={async () => {
+            const p = await (window as any).electronAPI?.pickFolder?.();
+            if (p) { setRepoPath(p); setInstallState("idle"); }
+          }}>Browse…</button>
           <button className="btn" data-variant="primary" onClick={handleInstall}>Install</button>
         </div>
         {installState === "ok" && (
@@ -242,7 +262,12 @@ function HooksTab() {
             {portSaved ? <><Icons.Check size={11}/> Saved!</> : "Save"}
           </button>
         </div>
-        <div className="st-field-hint">Default: 3333. Restart app after changing.</div>
+        {portSaved && (
+          <div style={{ marginTop: 4, fontSize: 11, color: "var(--amber)" }}>
+            Saved — restart the app for the new port to take effect.
+          </div>
+        )}
+        <div className="st-field-hint">Default: 3333.</div>
       </div>
     </div>
   );
