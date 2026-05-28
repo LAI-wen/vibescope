@@ -1,9 +1,10 @@
 import { nanoid } from "nanoid";
 import { putSession, getAllProjects } from "./db";
+import { QUEUE_SERVER } from "./config";
 import type { Feature, Session } from "../types/index";
 
 export function syncFeatures(features: Feature[]): void {
-  fetch("http://localhost:3333/api/features", {
+  fetch(`${QUEUE_SERVER}/api/features`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(features),
@@ -35,7 +36,7 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
   // Load all projects so we can match by repoPath
   const allProjects = await getAllProjects().catch(() => []);
   try {
-    res = await fetch("http://localhost:3333/api/queue");
+    res = await fetch(`${QUEUE_SERVER}/api/queue`);
   } catch {
     return 0;
   }
@@ -89,7 +90,7 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
     } catch {
       // skip malformed item
     }
-    await fetch(`http://localhost:3333/api/queue/${encodeURIComponent(file)}`, {
+    await fetch(`${QUEUE_SERVER}/api/queue/${encodeURIComponent(file)}`, {
       method: "DELETE",
     }).catch(() => {
       // best-effort DELETE — item will be re-processed next cycle (idempotent via commitHash ID)
@@ -109,7 +110,7 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
     if (electronAPI) {
       electronAPI.notifyOS(s.title, body);
     } else {
-      fetch("http://localhost:3333/api/notify-os", {
+      fetch(`${QUEUE_SERVER}/api/notify-os`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: s.title, body }),

@@ -28,6 +28,8 @@ export function FeatureBoardPage() {
   const [dropTarget, setDropTarget] = useState<{ col: FeatureStatus; beforeIndex: number } | null>(null);
 
   useEffect(() => {
+    setSelectedFeatureId(null);
+    setNewTaskText("");
     if (!activeProjectId) return;
     Promise.all([
       getFeaturesByProject(activeProjectId),

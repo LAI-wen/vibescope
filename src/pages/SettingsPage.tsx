@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import Icons from "../components/ui/Icons";
 import { useAppStore } from "../store/useAppStore";
 import { getAllProjects, putProject } from "../lib/db";
+import { QUEUE_SERVER } from "../lib/config";
 import type { Project } from "../types/index";
 
 const POST_COMMIT_HOOK = `#!/bin/bash
@@ -23,7 +24,7 @@ RAW_ANALYSIS=$(printf 'You are analysing a git commit for a dev-tracking app.\n\
   cat > ~/.vibescope/queue/\${COMMIT_HASH}.json << VIBESCOPE_END
  {"commitHash":"$COMMIT_HASH","commitMessage":$ESCAPED_MSG,"projectDir":"$PROJECT_DIR","status":"pending","analysisNote":$ESCAPED_NOTE,"createdAt":"$(date -u +%Y-%m-%dT%H:%M:%SZ)"}
  VIBESCOPE_END
-   curl -s -X POST http://localhost:3333/notify --max-time 2 > /dev/null 2>&1 || true
+   curl -s -X POST ${QUEUE_SERVER}/notify --max-time 2 > /dev/null 2>&1 || true
    exit 0
  fi
 
@@ -57,7 +58,7 @@ else
 VIBESCOPE_END
 fi
 
-curl -s -X POST http://localhost:3333/notify --max-time 2 > /dev/null 2>&1 || true`;
+curl -s -X POST ${QUEUE_SERVER}/notify --max-time 2 > /dev/null 2>&1 || true`;
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
@@ -138,7 +139,7 @@ function HooksTab() {
     if (!repoPath.trim()) return;
     setInstallState("idle");
     try {
-      const res = await fetch("http://localhost:3333/api/install-hook", {
+      const res = await fetch(`${QUEUE_SERVER}/api/install-hook`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ repoPath: repoPath.trim() }),

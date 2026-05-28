@@ -25,7 +25,7 @@ _VS_HASH="$COMMIT_HASH" \
 _VS_MSG="$COMMIT_MSG" \
 _VS_DIR="$PROJECT_DIR" \
 _VS_RAW="$RAW_ANALYSIS" \
-python3 <<'PY'
+python3 <<'PY' || true
 import os, re, json, datetime
 
 hash_    = os.environ['_VS_HASH']

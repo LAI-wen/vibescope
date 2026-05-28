@@ -11,6 +11,7 @@ import {
   getAllProjects,
   putSession,
 } from "../lib/db";
+import { QUEUE_SERVER } from "../lib/config";
 import type { Session, Feature, ChangedFile } from "../types/index";
 
 // ── Main page ─────────────────────────────────────────────────────────────────
@@ -93,7 +94,7 @@ export function SessionDetailPage() {
           setSession(pending);
           await putSession(pending);
           try {
-            const res = await fetch("http://localhost:3333/api/reanalyze-session", {
+            const res = await fetch(`${QUEUE_SERVER}/api/reanalyze-session`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -516,7 +517,7 @@ function ChangedFiles({
     setDiffCache((prev) => ({ ...prev, [filePath]: "loading" }));
     try {
       const params = new URLSearchParams({ projectDir, commitHash, file: filePath });
-      const res = await fetch(`http://localhost:3333/api/diff?${params}`);
+      const res = await fetch(`${QUEUE_SERVER}/api/diff?${params}`);
       const json = await res.json() as { diff?: string; error?: string };
       if (!res.ok || json.error) throw new Error(json.error ?? "diff failed");
       setDiffCache((prev) => ({ ...prev, [filePath]: json.diff ?? "" }));

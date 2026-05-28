@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { AppShell } from "./components/layout/AppShell";
 import { useAppStore } from "./store/useAppStore";
 import { drainQueue } from "./lib/queueReader";
+import { QUEUE_SERVER } from "./lib/config";
 
 export default function App() {
   const { activeProjectId, theme, density, accent } = useAppStore();
@@ -26,7 +27,7 @@ export default function App() {
 
     let es: EventSource | null = null;
     function connect() {
-      es = new EventSource("http://localhost:3333/notify");
+      es = new EventSource(`${QUEUE_SERVER}/notify`);
       es.addEventListener("drain", () => drainQueue(activeProjectId));
       es.onerror = () => {
         es?.close();
