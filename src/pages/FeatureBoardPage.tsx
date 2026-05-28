@@ -19,7 +19,7 @@ const COLUMNS: { id: FeatureStatus; name: string }[] = [
 ];
 
 export function FeatureBoardPage() {
-  const { activeProjectId, navigateTo } = useAppStore();
+  const { activeProjectId, navigateTo, setToast } = useAppStore();
   const [features, setFeatures] = useState<Feature[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
 
@@ -101,8 +101,9 @@ export function FeatureBoardPage() {
       };
       dstList.splice(insertAt, 0, updatedFeature);
 
-      // Persist asynchronously
-      putFeature(updatedFeature);
+      putFeature(updatedFeature).catch(() => {
+        setToast({ title: "Save failed", body: "Column change wasn't saved — reload to resync.", sessionId: null });
+      });
 
       return [
         ...colMap.todo,
@@ -121,14 +122,19 @@ export function FeatureBoardPage() {
 
   async function handleDeleteFeature(featureId: string) {
     const toUnassign = sessions.filter((s) => s.featureId === featureId);
-    await Promise.all([
-      deleteFeature(featureId),
-      ...toUnassign.map((s) => putSession({ ...s, featureId: undefined })),
-    ]);
-    setSessions((ss) => ss.map((s) => s.featureId === featureId ? { ...s, featureId: undefined } : s));
-    setFeatures((fs) => fs.filter((f) => f.id !== featureId));
-    setSelectedFeatureId(null);
-    setConfirmDeleteFeatureId(null);
+    try {
+      await Promise.all([
+        deleteFeature(featureId),
+        ...toUnassign.map((s) => putSession({ ...s, featureId: undefined })),
+      ]);
+      setSessions((ss) => ss.map((s) => s.featureId === featureId ? { ...s, featureId: undefined } : s));
+      setFeatures((fs) => fs.filter((f) => f.id !== featureId));
+      setSelectedFeatureId(null);
+      setConfirmDeleteFeatureId(null);
+    } catch {
+      setConfirmDeleteFeatureId(null);
+      setToast({ title: "Delete failed", body: "Could not delete feature — try again.", sessionId: null });
+    }
   }
 
   // ── Add feature ───────────────────────────────────────
@@ -149,10 +155,14 @@ export function FeatureBoardPage() {
       status: "todo",
       createdAt: new Date().toISOString(),
     }));
-    await Promise.all(newFeatures.map(putFeature));
-    setFeatures((fs) => [...fs, ...newFeatures]);
-    setAddingFeature(false);
-    setNewFeatureName("");
+    try {
+      await Promise.all(newFeatures.map(putFeature));
+      setFeatures((fs) => [...fs, ...newFeatures]);
+      setAddingFeature(false);
+      setNewFeatureName("");
+    } catch {
+      setToast({ title: "Save failed", body: "Could not create feature — try again.", sessionId: null });
+    }
   }
 
   // ── Assign / unassign session ─────────────────────────
@@ -162,7 +172,12 @@ export function FeatureBoardPage() {
     if (!session) return;
     const updated = { ...session, featureId };
     setSessions((ss) => ss.map((s) => (s.id === sessionId ? updated : s)));
-    await putSession(updated);
+    try {
+      await putSession(updated);
+    } catch {
+      setSessions((ss) => ss.map((s) => (s.id === sessionId ? session : s)));
+      setToast({ title: "Save failed", body: "Could not assign session — try again.", sessionId: null });
+    }
   }
 
   async function handleUnassignSession(sessionId: string) {
@@ -170,7 +185,12 @@ export function FeatureBoardPage() {
     if (!session) return;
     const updated: Session = { ...session, featureId: undefined };
     setSessions((ss) => ss.map((s) => (s.id === sessionId ? updated : s)));
-    await putSession(updated);
+    try {
+      await putSession(updated);
+    } catch {
+      setSessions((ss) => ss.map((s) => (s.id === sessionId ? session : s)));
+      setToast({ title: "Save failed", body: "Could not unassign session — try again.", sessionId: null });
+    }
   }
 
   if (!activeProjectId) {

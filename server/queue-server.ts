@@ -5,7 +5,7 @@ import os from "os";
 import { exec, spawn } from "child_process";
 
 const app = express();
-const PORT = 3333;
+const PORT = parseInt(process.env.VS_PORT ?? "3333", 10);
 const QUEUE_DIR = path.join(os.homedir(), ".vibescope", "queue");
 
 app.use((req, res, next) => {
@@ -76,7 +76,7 @@ const PROJECTS_DIR = path.join(os.homedir(), ".vibescope", "projects");
 const _dir = typeof __dirname !== "undefined" ? __dirname : new URL(".", import.meta.url).pathname;
 const HOOK_SRC = path.resolve(_dir, "../hooks/post-commit.sh");
 
-type AnalysisResult = {
+type RawAnalysis = {
   featureId: string | null;
   featureGuess?: string | null;
   summary: string;
@@ -109,11 +109,11 @@ Output ONLY valid JSON (no markdown fences):
 {"featureId":null,"featureGuess":null,"summary":"string","changedFiles":[{"path":"string","changeType":"created|modified|deleted","riskLevel":"low|medium|high"}],"risks":[{"title":"string","severity":"low|medium|high","reason":"string"}],"nextSteps":[{"text":"string"}]}`;
 }
 
-function parseAnalysis(raw: string): AnalysisResult | null {
+function parseAnalysis(raw: string): RawAnalysis | null {
   const match = raw.match(/\{.*\}/s);
   if (!match) return null;
   try {
-    return JSON.parse(match[0]) as AnalysisResult;
+    return JSON.parse(match[0]) as RawAnalysis;
   } catch {
     return null;
   }
@@ -133,7 +133,7 @@ function runCommand(command: string, args: string[], input?: string): Promise<{ 
   });
 }
 
-async function runClaudeAnalysis(prompt: string): Promise<AnalysisResult> {
+async function runClaudeAnalysis(prompt: string): Promise<RawAnalysis> {
   const result = await runCommand("claude", ["--print"], prompt);
   if (result.code !== 0) {
     throw new Error(result.stderr.trim() || `claude exited with code ${result.code}`);
