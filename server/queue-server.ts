@@ -240,7 +240,10 @@ app.get("/api/diff", async (req, res) => {
       res.status(500).json({ error: result.stderr.trim() || "git show failed" });
       return;
     }
-    res.json({ diff: result.stdout });
+    const MAX = 80 * 1024; // 80 KB — enough for any realistic file diff
+    const raw = result.stdout;
+    const diff = raw.length > MAX ? raw.slice(0, MAX) + "\n\n… (diff truncated — too large to display)" : raw;
+    res.json({ diff });
   } catch (error) {
     res.status(500).json({ error: error instanceof Error ? error.message : "diff failed" });
   }
