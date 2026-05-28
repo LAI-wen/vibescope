@@ -105,10 +105,12 @@ export function FeatureBoardPage() {
   }
 
   // ── Add feature ───────────────────────────────────────
-  async function handleAddFeature() {
-    if (!activeProjectId) return;
-    const name = prompt("Feature name:");
-    if (!name) return;
+  const [addingFeature, setAddingFeature] = useState(false);
+  const [newFeatureName, setNewFeatureName] = useState("");
+
+  async function handleConfirmAddFeature() {
+    const name = newFeatureName.trim();
+    if (!name || !activeProjectId) return;
     const feature: Feature = {
       id: nanoid(),
       projectId: activeProjectId,
@@ -118,6 +120,8 @@ export function FeatureBoardPage() {
     };
     await putFeature(feature);
     setFeatures((fs) => [...fs, feature]);
+    setAddingFeature(false);
+    setNewFeatureName("");
   }
 
   // ── Assign session to feature ─────────────────────────
@@ -149,9 +153,32 @@ export function FeatureBoardPage() {
           <div className="title">Roadmap</div>
         </div>
         <div className="page-h-actions">
-          <button className="btn" data-variant="primary" onClick={handleAddFeature}>
-            <Icons.Plus size={12} /> Add feature
-          </button>
+          {addingFeature ? (
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              <input
+                autoFocus
+                className="sb-proj-input"
+                style={{ width: 200 }}
+                placeholder="Feature name"
+                value={newFeatureName}
+                onChange={(e) => setNewFeatureName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") handleConfirmAddFeature();
+                  if (e.key === "Escape") { setAddingFeature(false); setNewFeatureName(""); }
+                }}
+              />
+              <button className="btn" onClick={() => { setAddingFeature(false); setNewFeatureName(""); }}>
+                Cancel
+              </button>
+              <button className="btn" data-variant="primary" onClick={handleConfirmAddFeature}>
+                Create
+              </button>
+            </div>
+          ) : (
+            <button className="btn" data-variant="primary" onClick={() => { setAddingFeature(true); setNewFeatureName(""); }}>
+              <Icons.Plus size={12} /> Add feature
+            </button>
+          )}
         </div>
       </div>
 
