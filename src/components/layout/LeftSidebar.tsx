@@ -52,6 +52,7 @@ export function LeftSidebar() {
   const [editName, setEditName] = useState("");
   const [editPath, setEditPath] = useState("");
   const [editUrl, setEditUrl] = useState("");
+  const [editUrlError, setEditUrlError] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const lastSyncKey = useRef("");
 
@@ -86,8 +87,15 @@ export function LeftSidebar() {
         }
       });
     refresh();
-    const interval = setInterval(refresh, 2000);
-    return () => clearInterval(interval);
+    // Event-driven: refresh immediately when IDB changes
+    const onDbChanged = () => refresh();
+    window.addEventListener("vs-db-changed", onDbChanged);
+    // Fallback poll every 5s (covers external writes the event can't catch, e.g. queue drain)
+    const interval = setInterval(refresh, 5000);
+    return () => {
+      window.removeEventListener("vs-db-changed", onDbChanged);
+      clearInterval(interval);
+    };
   }, [activeProjectId]);
 
   // Click-outside for project switcher
@@ -181,15 +189,21 @@ export function LeftSidebar() {
     setEditName(p.name);
     setEditPath(p.repoPath ?? "");
     setEditUrl(p.repoUrl ?? "");
+    setEditUrlError(false);
   }
 
   async function handleConfirmEdit() {
     if (!editingId) return;
     const name = editName.trim();
     if (!name) return;
+    const url = editUrl.trim();
+    if (url && !/^https?:\/\/./.test(url)) {
+      setEditUrlError(true);
+      return;
+    }
     const existing = projects.find((p) => p.id === editingId);
     if (!existing) return;
-    const updated: Project = { ...existing, name, repoPath: editPath.trim() || undefined, repoUrl: editUrl.trim() || undefined };
+    const updated: Project = { ...existing, name, repoPath: editPath.trim() || undefined, repoUrl: url || undefined };
     await putProject(updated);
     setProjects((ps) => ps.map((p) => (p.id === editingId ? updated : p)));
     setEditingId(null);
@@ -285,7 +299,8 @@ export function LeftSidebar() {
                       className="sb-proj-input"
                       placeholder="GitHub URL (optional)"
                       value={editUrl}
-                      onChange={(e) => setEditUrl(e.target.value)}
+                      style={editUrlError ? { borderColor: "var(--red)" } : undefined}
+                      onChange={(e) => { setEditUrl(e.target.value); setEditUrlError(false); }}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") handleConfirmEdit();
                         if (e.key === "Escape") setEditingId(null);

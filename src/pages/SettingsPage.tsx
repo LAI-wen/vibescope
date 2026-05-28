@@ -277,6 +277,11 @@ export function SettingsPage() {
         </div>
       </div>
 
+      <div style={{ fontSize: 12, color: "var(--text-mute)", marginBottom: 14, padding: "8px 11px",
+                    background: "var(--bg-elev)", border: "1px solid var(--border)", borderRadius: 7 }}>
+        Project name, repo path, and GitHub URL are edited in the sidebar — click the project name at the top left.
+      </div>
+
       <div className="st-tabs">
         <button className="st-tab" data-active={String(tab === "hooks")} onClick={() => setTab("hooks")}>Hook Setup</button>
         <button className="st-tab" data-active={String(tab === "appearance")} onClick={() => setTab("appearance")}>Appearance</button>
