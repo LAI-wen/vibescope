@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { AppShell } from "./components/layout/AppShell";
 import { useAppStore } from "./store/useAppStore";
-import { drainQueue } from "./lib/queueReader";
+import { drainQueue, setupProjectsCache } from "./lib/queueReader";
 import { QUEUE_SERVER } from "./lib/config";
 
 export default function App() {
@@ -31,6 +31,8 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [sidebarCollapsed, setSidebarCollapsed, rightCollapsed, setRightCollapsed]);
+
+  useEffect(() => setupProjectsCache(), []);
 
   // Drain queue: immediate on SSE "drain" event, fallback poll every 30s
   useEffect(() => {

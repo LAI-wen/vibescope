@@ -46,7 +46,7 @@ export const useAppStore = create<AppStore>((set) => ({
   navigateTo: (view, ids = {}) =>
     set({
       currentView: view,
-      ...(ids.sessionId !== undefined && { selectedSessionId: ids.sessionId }),
+      ...('sessionId' in ids ? { selectedSessionId: ids.sessionId ?? null } : {}),
     }),
 
   // UI layout state
@@ -56,8 +56,8 @@ export const useAppStore = create<AppStore>((set) => ({
   setRightCollapsed: (v) => set({ rightCollapsed: v }),
 
   // Theme state
-  theme: (localStorage.getItem("vs-theme") as "dark" | "light") ?? "dark",
-  density: (localStorage.getItem("vs-density") as "compact" | "regular" | "comfy") ?? "regular",
+  theme: (() => { const v = localStorage.getItem("vs-theme"); return (v === "dark" || v === "light") ? v : "dark"; })(),
+  density: (() => { const v = localStorage.getItem("vs-density"); return (v === "compact" || v === "regular" || v === "comfy") ? v : "regular"; })(),
   accent: localStorage.getItem("vs-accent") ?? "#5e6ad2",
   setTheme: (v) => {
     localStorage.setItem("vs-theme", v);

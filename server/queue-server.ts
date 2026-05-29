@@ -172,7 +172,9 @@ async function runGitShow(projectDir: string, commitHash: string): Promise<strin
 app.post("/api/install-hook", express.json(), (req, res) => {
   const repoPath = req.body?.repoPath as string | undefined;
   if (!repoPath) { res.status(400).json({ error: "repoPath required" }); return; }
-  const hooksDir = path.join(repoPath, ".git", "hooks");
+  const safeDir = safeProjectDir(repoPath);
+  if (!safeDir) { res.status(400).json({ error: "repoPath must be within home directory" }); return; }
+  const hooksDir = path.join(safeDir, ".git", "hooks");
   if (!fs.existsSync(hooksDir)) { res.status(400).json({ error: "not a git repo (no .git/hooks)" }); return; }
   const dest = path.join(hooksDir, "post-commit");
   fs.copyFileSync(HOOK_SRC, dest);

@@ -45,18 +45,27 @@ export function SessionDetailPage() {
     }
     setSession(null);
     let poll: ReturnType<typeof setInterval> | null = null;
+    let refreshing = false;
+    let cancelled = false;
 
     const refresh = async () => {
-      const s = await getSession(selectedSessionId);
-      if (!s) {
-        if (poll) { clearInterval(poll); poll = null; }
-        return;
-      }
-      setSession(s);
-      if (s.status === "analyzing" || s.status === "pending") {
-        if (!poll) poll = setInterval(refresh, 800);
-      } else {
-        if (poll) { clearInterval(poll); poll = null; }
+      if (refreshing) return;
+      refreshing = true;
+      try {
+        const s = await getSession(selectedSessionId);
+        if (cancelled) return;
+        if (!s) {
+          if (poll) { clearInterval(poll); poll = null; }
+          return;
+        }
+        setSession(s);
+        if (s.status === "analyzing" || s.status === "pending") {
+          if (!poll) poll = setInterval(refresh, 800);
+        } else {
+          if (poll) { clearInterval(poll); poll = null; }
+        }
+      } finally {
+        refreshing = false;
       }
     };
 
@@ -69,6 +78,7 @@ export function SessionDetailPage() {
     refresh();
 
     return () => {
+      cancelled = true;
       window.removeEventListener("vs-db-changed", onDbChanged);
       if (poll) clearInterval(poll);
     };
@@ -170,7 +180,7 @@ export function SessionDetailPage() {
       setSession(updated);
       await putSession(updated);
     } catch (error) {
-      const latest = await getSession(session.commitHash ?? session.id).catch(() => null);
+      const latest = await getSession(session.id).catch(() => null);
       const base = latest ?? session;
       const restored: Session = {
         ...base,

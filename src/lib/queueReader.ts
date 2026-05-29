@@ -27,8 +27,11 @@ function isValidAnalysis(obj: unknown): obj is RawAnalysis {
   return (
     typeof a.summary === "string" &&
     Array.isArray(a.changedFiles) &&
+    (a.changedFiles as unknown[]).every((f) => f !== null && typeof f === "object") &&
     Array.isArray(a.risks) &&
-    Array.isArray(a.nextSteps)
+    (a.risks as unknown[]).every((r) => r !== null && typeof r === "object") &&
+    Array.isArray(a.nextSteps) &&
+    (a.nextSteps as unknown[]).every((s) => s !== null && typeof s === "object" && typeof (s as Record<string, unknown>).text === "string")
   );
 }
 
@@ -62,11 +65,20 @@ const MAX_RETRIES = 3;
 
 // Projects cache — avoids re-reading IDB on every drain cycle (every 30s)
 let _cachedProjects: import("../types/index").Project[] | null = null;
-window.addEventListener("vs-db-changed", (e) => {
-  if ((e as CustomEvent).detail?.store === "projects") _cachedProjects = null;
-});
+let _draining = false;
+
+export function setupProjectsCache(): () => void {
+  const handler = (e: Event) => {
+    if ((e as CustomEvent).detail?.store === "projects") _cachedProjects = null;
+  };
+  window.addEventListener("vs-db-changed", handler);
+  return () => window.removeEventListener("vs-db-changed", handler);
+}
 
 export async function drainQueue(activeProjectId: string | null): Promise<number> {
+  if (_draining) return 0;
+  _draining = true;
+  try {
   let res: Response;
   // Use cache to avoid re-reading IDB on every drain cycle; invalidated on project changes
   if (!_cachedProjects) _cachedProjects = await getAllProjects().catch(() => []);
@@ -157,6 +169,7 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
           body: `Commit ${hash} failed 3 times and was removed — check ~/.vibescope/hook.log`,
           sessionId: null,
         });
+        continue; // already toasted; don't count toward the generic error toast
       }
       failed++;
     }
@@ -192,4 +205,7 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
   }
 
   return processed;
+  } finally {
+    _draining = false;
+  }
 }

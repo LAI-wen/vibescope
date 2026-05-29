@@ -101,6 +101,14 @@ export function AppShell() {
     });
   }, []);
 
+  // Centralized auto-dismiss: any toast clears after 5s, resets timer when toast changes
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    if (toast) toastTimer.current = setTimeout(() => setToast(null), 5000);
+    return () => { if (toastTimer.current) clearTimeout(toastTimer.current); };
+  }, [toast, setToast]);
+
   async function handleConfirmDelete() {
     if (!pendingDeleteId) return;
     try {
@@ -109,10 +117,8 @@ export function AppShell() {
         navigateTo("session-detail", { sessionId: undefined });
       }
       setToast({ title: "Session deleted", body: "1 session removed", sessionId: null });
-      setTimeout(() => setToast(null), 3500);
     } catch {
       setToast({ title: "Delete failed", body: "Could not delete session — try again.", sessionId: null });
-      setTimeout(() => setToast(null), 3500);
     } finally {
       setPendingDeleteId(null);
     }

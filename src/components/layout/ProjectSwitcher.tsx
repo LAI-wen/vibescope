@@ -93,7 +93,7 @@ export function ProjectSwitcher() {
     const name = editName.trim();
     if (!name) return;
     const url = editUrl.trim();
-    if (url && !/^https?:\/\/./.test(url)) {
+    if (url && !/^https?:\/\/[^\s/]+\.[^\s/]/.test(url)) {
       setEditUrlError(true);
       return;
     }

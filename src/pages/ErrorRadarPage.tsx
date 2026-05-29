@@ -68,7 +68,9 @@ export function ErrorRadarPage() {
 
   useEffect(() => {
     if (!activeProjectId) return;
-    getErrorsByProject(activeProjectId).then(setErrors);
+    let cancelled = false;
+    getErrorsByProject(activeProjectId).then((errs) => { if (!cancelled) setErrors(errs); });
+    return () => { cancelled = true; };
   }, [activeProjectId]);
 
   async function handleTranslate() {

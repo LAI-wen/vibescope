@@ -131,7 +131,7 @@ export function MyTake({
           }}
         />
 
-        {session.nextSteps.length > 0 && (
+        {(session.nextSteps?.length ?? 0) > 0 && (
           <div className="my-take-section">
             <div className="my-take-ai-toggle-row">
               <button
@@ -142,19 +142,19 @@ export function MyTake({
                   size={10}
                   style={{ transform: aiExpanded ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 150ms" }}
                 />
-                <span>AI suggestions ({session.nextSteps.length})</span>
+                <span>AI suggestions ({session.nextSteps?.length ?? 0})</span>
                 {aiAddedTexts.size > 0 && (
                   <span className="my-take-ai-badge">{aiAddedTexts.size} added</span>
                 )}
               </button>
-              {aiAddedTexts.size < session.nextSteps.length && (
+              {aiAddedTexts.size < (session.nextSteps?.length ?? 0) && (
                 <button className="btn" style={{ fontSize: 11 }}
-                  onClick={() => session.nextSteps.forEach(s => addFromAI(s))}>
+                  onClick={() => session.nextSteps?.forEach(s => addFromAI(s))}>
                   Add all
                 </button>
               )}
             </div>
-            {aiExpanded && session.nextSteps.map((step) => (
+            {aiExpanded && (session.nextSteps ?? []).map((step) => (
               <div key={step.id} className="my-take-ai-row">
                 <span className="my-take-ai-text">{step.text}</span>
                 {aiAddedTexts.has(step.text) ? (

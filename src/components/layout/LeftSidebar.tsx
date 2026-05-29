@@ -13,7 +13,7 @@ function reviewStatus(s: Session): "unread" | "pending" | "done" | "clean" {
   if (!s.viewedAt) return "unread";
   const tasks = s.myTasks ?? [];
   const allMyDone = tasks.length > 0 && tasks.every((t) => t.done);
-  const allNextDone = s.nextSteps.length > 0 && s.nextSteps.every((t) => t.done);
+  const allNextDone = (s.nextSteps ?? []).length > 0 && (s.nextSteps ?? []).every((t) => t.done);
   if (allMyDone || allNextDone) return "done";
   const pendingMyTasks = tasks.filter((t) => !t.done).length;
   if (pendingMyTasks > 0) return "pending";
@@ -59,7 +59,7 @@ export function LeftSidebar() {
     refresh();
     const onDbChanged = (e: Event) => {
       const store = (e as CustomEvent).detail?.store;
-      if (store === "sessions" || store === "errors" || store === "features") refresh();
+      if (store === "sessions" || store === "errors" || store === "features" || store === "projects") refresh();
     };
     window.addEventListener("vs-db-changed", onDbChanged);
     const interval = setInterval(refresh, 30_000);

@@ -50,6 +50,9 @@ function getDb() {
           }
         }
       },
+    }).catch((err) => {
+      dbPromise = null;
+      throw err;
     });
   }
   return dbPromise;
@@ -83,12 +86,12 @@ export async function putProject(project: Project): Promise<void> {
 }
 export async function deleteProject(id: string): Promise<void> {
   const db = await getDb();
-  const [features, sessions, errors] = await Promise.all([
-    db.getAllFromIndex("features", "by-project", id),
-    db.getAllFromIndex("sessions", "by-project", id),
-    db.getAllFromIndex("errors", "by-project", id),
-  ]);
   const tx = db.transaction(["projects", "features", "sessions", "errors"], "readwrite");
+  const [features, sessions, errors] = await Promise.all([
+    tx.objectStore("features").index("by-project").getAll(id),
+    tx.objectStore("sessions").index("by-project").getAll(id),
+    tx.objectStore("errors").index("by-project").getAll(id),
+  ]);
   await Promise.all([
     tx.objectStore("projects").delete(id),
     ...features.map((f) => tx.objectStore("features").delete(f.id)),
@@ -97,6 +100,9 @@ export async function deleteProject(id: string): Promise<void> {
     tx.done,
   ]);
   notifyChange("projects");
+  notifyChange("features");
+  notifyChange("sessions");
+  notifyChange("errors");
 }
 
 export async function getFeaturesByProject(projectId: string): Promise<Feature[]> {
@@ -112,6 +118,19 @@ export async function deleteFeature(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("features", id);
   notifyChange("features");
+}
+
+export async function deleteFeatureWithSessions(id: string): Promise<void> {
+  const db = await getDb();
+  const tx = db.transaction(["features", "sessions"], "readwrite");
+  const toUnassign = await tx.objectStore("sessions").index("by-feature").getAll(id);
+  await Promise.all([
+    tx.objectStore("features").delete(id),
+    ...toUnassign.map((s) => tx.objectStore("sessions").put({ ...s, featureId: undefined })),
+    tx.done,
+  ]);
+  notifyChange("features");
+  if (toUnassign.length > 0) notifyChange("sessions");
 }
 
 export async function getSessionsByProject(projectId: string): Promise<Session[]> {

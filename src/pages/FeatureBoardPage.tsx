@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { nanoid } from "nanoid";
 import Icons from "../components/ui/Icons";
 import { useAppStore } from "../store/useAppStore";
@@ -7,9 +7,10 @@ import {
   getSessionsByProject,
   putFeature,
   putSession,
-  deleteFeature,
+  deleteFeatureWithSessions,
 } from "../lib/db";
 import { timeAgo } from "../lib/timeAgo";
+import { useDbWatch } from "../hooks/useDbWatch";
 import type { Feature, Session, FeatureStatus } from "../types/index";
 
 const COLUMNS: { id: FeatureStatus; name: string }[] = [
@@ -32,21 +33,23 @@ export function FeatureBoardPage() {
   // Drop target — { col: colId, beforeIndex: number }
   const [dropTarget, setDropTarget] = useState<{ col: FeatureStatus; beforeIndex: number } | null>(null);
 
-  useEffect(() => {
-    setSelectedFeatureId(null);
+  const load = useCallback(() => {
     if (!activeProjectId) return;
-    let cancelled = false;
     Promise.all([
       getFeaturesByProject(activeProjectId),
       getSessionsByProject(activeProjectId),
     ]).then(([feats, sess]) => {
-      if (!cancelled) {
-        setFeatures(feats);
-        setSessions(sess);
-      }
+      setFeatures(feats);
+      setSessions(sess);
     });
-    return () => { cancelled = true; };
   }, [activeProjectId]);
+
+  useEffect(() => {
+    setSelectedFeatureId(null);
+    load();
+  }, [load]);
+
+  useDbWatch(["features", "sessions"], load);
 
   // ── Drag handlers ─────────────────────────────────────
   function onDragStart(colId: FeatureStatus, featureId: string, e: React.DragEvent) {
@@ -98,10 +101,13 @@ export function FeatureBoardPage() {
       if (drag.from === dropTarget.col && srcIdx < dropTarget.beforeIndex) {
         insertAt = dropTarget.beforeIndex - 1;
       }
+      const { shippedAt: _prevShippedAt, ...movedRest } = moved;
       const updatedFeature: Feature = {
-        ...moved,
+        ...movedRest,
         status: dropTarget.col,
-        ...(dropTarget.col === "shipped" && !moved.shippedAt ? { shippedAt: new Date().toISOString() } : {}),
+        ...(dropTarget.col === "shipped"
+          ? { shippedAt: _prevShippedAt ?? new Date().toISOString() }
+          : {}),
       };
       dstList.splice(insertAt, 0, updatedFeature);
 
@@ -121,12 +127,8 @@ export function FeatureBoardPage() {
   }
 
   async function handleDeleteFeature(featureId: string) {
-    const toUnassign = sessions.filter((s) => s.featureId === featureId);
     try {
-      await Promise.all([
-        deleteFeature(featureId),
-        ...toUnassign.map((s) => putSession({ ...s, featureId: undefined })),
-      ]);
+      await deleteFeatureWithSessions(featureId);
       setSessions((ss) => ss.map((s) => s.featureId === featureId ? { ...s, featureId: undefined } : s));
       setFeatures((fs) => fs.filter((f) => f.id !== featureId));
       setSelectedFeatureId(null);
