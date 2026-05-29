@@ -199,9 +199,9 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
         summary: s.summary ?? "",
         failed,
         failureReason: s.analysisNote,
-        notifyHighRisk: true,
-        notifyAll: true,
-        notifyFailures: true,
+        notifyHighRisk: (localStorage.getItem("vs-notify-high-risk") ?? "true") === "true",
+        notifyAll: (localStorage.getItem("vs-notify-all") ?? "true") === "true",
+        notifyFailures: (localStorage.getItem("vs-notify-failures") ?? "true") === "true",
       });
     } else {
       const highRisks = highRiskFiles.length;

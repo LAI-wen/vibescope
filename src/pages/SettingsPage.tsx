@@ -25,15 +25,18 @@ DIFF=$(git diff HEAD~1 2>/dev/null || git show HEAD --stat)
 FEATURE_LIST=$(cat ~/.vibescope/projects/current-features.json 2>/dev/null || echo "[]")
 
 # Optional Claude Code metadata (set by the tool when it triggers the commit)
-VS_TOOL="${CLAUDE_TOOL:-}"
-VS_DURATION="${CLAUDE_DURATION:-}"
-VS_TURNS="${CLAUDE_TURNS:-}"
+VS_TOOL="\${CLAUDE_TOOL:-}"
+VS_DURATION="\${CLAUDE_DURATION:-}"
+VS_TURNS="\${CLAUDE_TURNS:-}"
 
 # Cap diff at 12 KB to stay well within env var limits
 DIFF_CAPPED=$(printf '%s' "$DIFF" | head -c 12288)
 
 RAW_ANALYSIS=$(printf 'You are analysing a git commit for a dev-tracking app.\n\nFeature list (JSON array of {id, name}): %s\nCommit message: %s\nDiff:\n%s\n\nTask:\n1. Write a 2-3 sentence summary of what changed and why.\n2. List every changed file with its changeType and riskLevel.\n3. List any risks.\n4. List concrete next steps.\n5. Feature assignment: if the commit clearly belongs to one of the features above, set featureId to that feature'"'"'s id. If it probably belongs to one but you are not fully confident, set featureId to null and featureGuess to that feature'"'"'s name. If no match, both null.\n\nOutput ONLY valid JSON (no markdown fences):\n{"featureId":null,"featureGuess":null,"summary":"string","changedFiles":[{"path":"string","changeType":"created|modified|deleted","riskLevel":"low|medium|high"}],"risks":[{"title":"string","severity":"low|medium|high","reason":"string"}],"nextSteps":[{"text":"string"}]}' \
-  "$FEATURE_LIST" "$COMMIT_MSG" "$DIFF_CAPPED" | claude --print 2>/dev/null)
+  "$FEATURE_LIST" "$COMMIT_MSG" "$DIFF_CAPPED" | claude --print 2>>/tmp/vs-claude-err) || {
+  echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] claude failed for \${COMMIT_HASH}: $(cat /tmp/vs-claude-err 2>/dev/null)" >> ~/.vibescope/hook.log
+  RAW_ANALYSIS=""
+}
 
 # Use Python for all JSON writing — avoids bash heredoc variable expansion bugs
 _VS_HASH="$COMMIT_HASH" \
@@ -66,8 +69,10 @@ def log_err(text):
         f.write(f'[{created}] {text}\\n')
 
 def write(data):
-    with open(out, 'w') as f:
+    tmp = out + '.tmp'
+    with open(tmp, 'w') as f:
         json.dump(data, f)
+    os.replace(tmp, out)
 
 def extract_json(s):
     decoder = json.JSONDecoder()
@@ -129,7 +134,7 @@ function CopyButton({ text }: { text: string }) {
 
 const ACCENT_OPTIONS = ["#5e6ad2", "#7c3aed", "#06b6d4", "#22c55e", "#f97316", "#ef4444"];
 
-type Tab = "hooks" | "appearance" | "data";
+type Tab = "hooks" | "appearance" | "notifications" | "data";
 
 // ── Hooks Tab ─────────────────────────────────────────────
 function HooksTab() {
@@ -316,6 +321,81 @@ function AppearanceTab() {
   );
 }
 
+// ── Notifications Tab ─────────────────────────────────────
+function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={on}
+      onClick={() => onChange(!on)}
+      style={{
+        display: "inline-flex", alignItems: "center",
+        width: 36, height: 20, borderRadius: 10,
+        background: on ? "var(--accent)" : "var(--surface-3)",
+        border: "none", cursor: "default", flexShrink: 0,
+        transition: "background 120ms",
+        padding: 0,
+      }}
+    >
+      <span style={{
+        display: "block", width: 14, height: 14, borderRadius: "50%",
+        background: "#fff",
+        transform: on ? "translateX(18px)" : "translateX(3px)",
+        transition: "transform 120ms",
+      }}/>
+    </button>
+  );
+}
+
+function NotificationRow({ label, hint, storageKey }: { label: string; hint: string; storageKey: string }) {
+  const [on, setOn] = useState(() => (localStorage.getItem(storageKey) ?? "true") === "true");
+  function toggle(v: boolean) {
+    setOn(v);
+    localStorage.setItem(storageKey, String(v));
+  }
+  return (
+    <div style={{ display: "flex", gap: 12, alignItems: "flex-start", paddingBottom: 14, borderBottom: "1px solid var(--border)" }}>
+      <div style={{ flex: 1 }}>
+        <div style={{ fontSize: 13, fontWeight: 500, color: "var(--text)", marginBottom: 2 }}>{label}</div>
+        <div className="st-field-hint">{hint}</div>
+      </div>
+      <Toggle on={on} onChange={toggle} />
+    </div>
+  );
+}
+
+function NotificationsTab() {
+  const isElectron = typeof window !== "undefined" && !!window.electronAPI;
+  return (
+    <div className="st-section">
+      {!isElectron && (
+        <div style={{ marginBottom: 12, padding: "8px 11px", background: "color-mix(in oklab, var(--amber) 10%, transparent)",
+                      border: "1px solid color-mix(in oklab, var(--amber) 25%, transparent)", borderRadius: 7,
+                      fontSize: 12, color: "var(--text-mute)" }}>
+          Native notifications require the desktop app.
+        </div>
+      )}
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <NotificationRow
+          label="High-risk changes"
+          hint="Notify when a commit contains high-severity risks."
+          storageKey="vs-notify-high-risk"
+        />
+        <NotificationRow
+          label="All commits"
+          hint="Notify for every successfully analyzed commit."
+          storageKey="vs-notify-all"
+        />
+        <NotificationRow
+          label="Analysis failures"
+          hint="Notify when Claude quota was exceeded and analysis is pending."
+          storageKey="vs-notify-failures"
+        />
+      </div>
+    </div>
+  );
+}
+
 // ── Data Tab ─────────────────────────────────────────────
 type ExportBundle = {
   version: 1;
@@ -450,6 +530,7 @@ function DataTab() {
 export function SettingsPage() {
   const [tab, setTab] = useState<Tab>("hooks");
 
+
   return (
     <div className="page">
       <div className="page-h" style={{ borderBottom: 0, paddingBottom: 0, marginBottom: 14 }}>
@@ -467,11 +548,13 @@ export function SettingsPage() {
       <div className="st-tabs">
         <button className="st-tab" data-active={String(tab === "hooks")} onClick={() => setTab("hooks")}>Hook Setup</button>
         <button className="st-tab" data-active={String(tab === "appearance")} onClick={() => setTab("appearance")}>Appearance</button>
+        <button className="st-tab" data-active={String(tab === "notifications")} onClick={() => setTab("notifications")}>Notifications</button>
         <button className="st-tab" data-active={String(tab === "data")} onClick={() => setTab("data")}>Data</button>
       </div>
 
       {tab === "hooks" && <HooksTab/>}
       {tab === "appearance" && <AppearanceTab/>}
+      {tab === "notifications" && <NotificationsTab/>}
       {tab === "data" && <DataTab/>}
     </div>
   );
