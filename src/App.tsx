@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { AppShell } from "./components/layout/AppShell";
 import { useAppStore } from "./store/useAppStore";
 import { drainQueue, setupProjectsCache } from "./lib/queueReader";
@@ -52,6 +52,33 @@ export default function App() {
     });
     return () => cleanup?.();
   }, []);
+
+  // Hook health check: once per session, warn if active project's hook is missing
+  const checkedRef = useRef(false);
+  useEffect(() => {
+    if (!activeProjectId || checkedRef.current) return;
+    checkedRef.current = true;
+    getAllProjects().then((projects) => {
+      const project = projects.find((p) => p.id === activeProjectId);
+      if (!project?.repoPath) return;
+      fetch(`${QUEUE_SERVER}/api/hook-status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repoPath: project.repoPath }),
+      })
+        .then((r) => r.json())
+        .then((json) => {
+          if (!json.installed) {
+            useAppStore.getState().setToast({
+              title: "Hook not installed",
+              body: `No post-commit hook in ${project.name} — go to Settings → Hook Setup to install it.`,
+              sessionId: null,
+            });
+          }
+        })
+        .catch(() => {/* server not running — skip */});
+    });
+  }, [activeProjectId]);
 
   // Drain queue: immediate on SSE "drain" event, fallback poll every 30s
   useEffect(() => {
