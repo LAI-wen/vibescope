@@ -3,7 +3,7 @@ import { LeftSidebar } from "./LeftSidebar";
 import { RightPanel } from "./RightPanel";
 import { useAppStore } from "../../store/useAppStore";
 import { deleteSession, getAllProjects } from "../../lib/db";
-import Icons, { ChevronRight, PanelLeft, PanelRight, Sun, Moon, Sparkle, Plus, Trash } from "../ui/Icons";
+import { ChevronRight, PanelLeft, PanelRight, Sun, Moon, Sparkle, Plus, Trash } from "../ui/Icons";
 import { Onboarding } from "../ui/Onboarding";
 import { SessionDetailPage } from "../../pages/SessionDetailPage";
 import { FeatureBoardPage } from "../../pages/FeatureBoardPage";
@@ -27,7 +27,7 @@ function Topbar() {
   useEffect(() => {
     if (userOverrodeRight.current) return;
     setRightCollapsed(currentView !== "session-detail");
-  }, [currentView]);
+  }, [currentView, setRightCollapsed]);
 
   const crumbs = (() => {
     if (currentView === "session-detail") return ["Sessions", selectedSessionId ? "Session detail" : "—"];
@@ -103,13 +103,19 @@ export function AppShell() {
 
   async function handleConfirmDelete() {
     if (!pendingDeleteId) return;
-    await deleteSession(pendingDeleteId);
-    if (selectedSessionId === pendingDeleteId) {
-      navigateTo("session-detail", { sessionId: undefined });
+    try {
+      await deleteSession(pendingDeleteId);
+      if (selectedSessionId === pendingDeleteId) {
+        navigateTo("session-detail", { sessionId: undefined });
+      }
+      setToast({ title: "Session deleted", body: "1 session removed", sessionId: null });
+      setTimeout(() => setToast(null), 3500);
+    } catch {
+      setToast({ title: "Delete failed", body: "Could not delete session — try again.", sessionId: null });
+      setTimeout(() => setToast(null), 3500);
+    } finally {
+      setPendingDeleteId(null);
     }
-    setPendingDeleteId(null);
-    setToast({ title: "Session deleted", body: "1 session removed", sessionId: null });
-    setTimeout(() => setToast(null), 3500);
   }
 
   return (

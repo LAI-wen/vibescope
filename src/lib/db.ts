@@ -55,7 +55,7 @@ function getDb() {
   return dbPromise;
 }
 
-type DbStore = "projects" | "features" | "sessions" | "errors";
+export type DbStore = "projects" | "features" | "sessions" | "errors";
 
 let _pendingStores: Set<DbStore> | null = null;
 function notifyChange(store: DbStore) {
@@ -134,6 +134,19 @@ export async function deleteSession(id: string): Promise<void> {
   const db = await getDb();
   await db.delete("sessions", id);
   notifyChange("sessions");
+}
+
+export async function getAllSessions(): Promise<Session[]> {
+  const db = await getDb();
+  return db.getAll("sessions");
+}
+export async function getAllFeatures(): Promise<Feature[]> {
+  const db = await getDb();
+  return db.getAll("features");
+}
+export async function getAllErrors(): Promise<ErrorItem[]> {
+  const db = await getDb();
+  return db.getAll("errors");
 }
 
 export async function getErrorsByProject(projectId: string): Promise<ErrorItem[]> {

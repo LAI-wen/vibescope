@@ -23,6 +23,10 @@ export function FeatureBoardPage() {
   const [features, setFeatures] = useState<Feature[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
 
+  // ── Selected feature (drives detail strip) ────────────
+  const [selectedFeatureId, setSelectedFeatureId] = useState<string | null>(null);
+  const [confirmDeleteFeatureId, setConfirmDeleteFeatureId] = useState<string | null>(null);
+
   // Drag state — { from: colId, id: featureId }
   const [drag, setDrag] = useState<{ from: FeatureStatus; id: string } | null>(null);
   // Drop target — { col: colId, beforeIndex: number }
@@ -48,7 +52,7 @@ export function FeatureBoardPage() {
   function onDragStart(colId: FeatureStatus, featureId: string, e: React.DragEvent) {
     setDrag({ from: colId, id: featureId });
     e.dataTransfer.effectAllowed = "move";
-    try { e.dataTransfer.setData("text/plain", featureId); } catch {}
+    try { e.dataTransfer.setData("text/plain", featureId); } catch { /* setData throws in Firefox on drag start */ }
   }
 
   function onDragEnd() {
@@ -115,10 +119,6 @@ export function FeatureBoardPage() {
     setDrag(null);
     setDropTarget(null);
   }
-
-  // ── Selected feature (drives detail strip) ────────────
-  const [selectedFeatureId, setSelectedFeatureId] = useState<string | null>(null);
-  const [confirmDeleteFeatureId, setConfirmDeleteFeatureId] = useState<string | null>(null);
 
   async function handleDeleteFeature(featureId: string) {
     const toUnassign = sessions.filter((s) => s.featureId === featureId);
@@ -392,6 +392,19 @@ export function FeatureBoardPage() {
                           <span>{timeAgo(s.createdAt)}</span>
                         </div>
                       </div>
+                      {features.filter(f => f.id !== selectedFeatureId).length > 0 && (
+                        <select
+                          className="fb-strip-session-move"
+                          value=""
+                          title="Move to another feature"
+                          onChange={(e) => { if (e.target.value) handleAssignFeature(s.id, e.target.value); }}
+                        >
+                          <option value="">Move…</option>
+                          {features.filter(f => f.id !== selectedFeatureId).map(f => (
+                            <option key={f.id} value={f.id}>{f.name}</option>
+                          ))}
+                        </select>
+                      )}
                       <button
                         className="fb-strip-session-unassign"
                         onClick={() => handleUnassignSession(s.id)}

@@ -7,10 +7,26 @@ import { exec, spawn } from "child_process";
 const app = express();
 const PORT = parseInt(process.env.VS_PORT ?? "3333", 10);
 const QUEUE_DIR = path.join(os.homedir(), ".vibescope", "queue");
+const HOME_DIR = os.homedir();
+
+// Only Vite dev server (5173) and the server's own port are allowed origins.
+// Electron renderer uses file:// which sends no Origin header and bypasses CORS.
+const ALLOWED_ORIGINS = new Set([
+  `http://localhost:5173`,
+  `http://localhost:${PORT}`,
+  ...(process.env.VS_EXTRA_ORIGINS ?? "").split(",").filter(Boolean),
+]);
+
+// Returns path.resolve(dir) only if it is inside the user's home directory.
+function safeProjectDir(dir: string): string | null {
+  const resolved = path.resolve(dir);
+  if (resolved !== HOME_DIR && !resolved.startsWith(HOME_DIR + path.sep)) return null;
+  return resolved;
+}
 
 app.use((req, res, next) => {
   const origin = req.headers.origin ?? "";
-  if (/^http:\/\/localhost:\d+$/.test(origin)) {
+  if (ALLOWED_ORIGINS.has(origin)) {
     res.setHeader("Access-Control-Allow-Origin", origin);
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
@@ -27,13 +43,14 @@ const sseClients = new Set<express.Response>();
 
 // Watch queue dir for new files and notify SSE clients
 if (!fs.existsSync(QUEUE_DIR)) fs.mkdirSync(QUEUE_DIR, { recursive: true });
-fs.watch(QUEUE_DIR, (_event, filename) => {
+const watcher = fs.watch(QUEUE_DIR, (_event, filename) => {
   if (filename && filename.endsWith(".json") && sseClients.size > 0) {
     for (const client of sseClients) {
       client.write("event: drain\ndata: {}\n\n");
     }
   }
 });
+watcher.on("error", () => {/* queue dir unavailable — SSE drain events disabled, fallback poll still works */});
 
 // SSE endpoint: client connects and receives "drain" events when new queue files arrive
 app.get("/notify", (req, res) => {
@@ -185,17 +202,22 @@ app.post("/api/reanalyze-session", express.json(), async (req, res) => {
     res.status(400).json({ error: "projectDir, commitHash and commitMessage required" });
     return;
   }
-  if (!fs.existsSync(projectDir)) {
+  const safeDir = safeProjectDir(projectDir);
+  if (!safeDir) {
+    res.status(400).json({ error: "projectDir must be within home directory" });
+    return;
+  }
+  if (!fs.existsSync(safeDir)) {
     res.status(400).json({ error: "projectDir does not exist" });
     return;
   }
-  if (!fs.existsSync(path.join(projectDir, ".git"))) {
+  if (!fs.existsSync(path.join(safeDir, ".git"))) {
     res.status(400).json({ error: "projectDir is not a git repository" });
     return;
   }
 
   try {
-    const diff = await runGitShow(projectDir, commitHash);
+    const diff = await runGitShow(safeDir, commitHash);
     const analysis = await runClaudeAnalysis(buildAnalysisPrompt(readFeatureList(), commitMessage, diff));
     res.json({ ok: true, analysis });
   } catch (error) {
@@ -231,17 +253,22 @@ app.get("/api/diff", async (req, res) => {
     res.status(400).json({ error: "projectDir, commitHash and file required" });
     return;
   }
-  if (!fs.existsSync(projectDir)) {
+  const safeDir = safeProjectDir(projectDir);
+  if (!safeDir) {
+    res.status(400).json({ error: "projectDir must be within home directory" });
+    return;
+  }
+  if (!fs.existsSync(safeDir)) {
     res.status(400).json({ error: "projectDir does not exist" });
     return;
   }
-  if (!fs.existsSync(path.join(projectDir, ".git"))) {
+  if (!fs.existsSync(path.join(safeDir, ".git"))) {
     res.status(400).json({ error: "projectDir is not a git repository" });
     return;
   }
   try {
     const result = await runCommand("git", [
-      "-C", projectDir,
+      "-C", safeDir,
       "show", "--format=", "--patch", commitHash, "--", file,
     ]);
     if (result.code !== 0) {

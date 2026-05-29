@@ -19,6 +19,7 @@ export type Feature = {
   name: string;
   status: FeatureStatus;
   createdAt: string;
+  shippedAt?: string;
 };
 
 export type MyTask = {
@@ -75,6 +76,9 @@ export type Session = {
   status: SessionStatus;
   createdAt: string;
   analysisNote?: string;
+  tool?: string;
+  durationSecs?: number;
+  turns?: number;
 };
 
 export type ErrorItem = {

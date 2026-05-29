@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDbWatch } from "../../hooks/useDbWatch";
 import { useAppStore } from "../../store/useAppStore";
 import Icons from "../ui/Icons";
 import { getSession, getErrorsByProject, getFeaturesByProject, getSessionsByProject, putSession } from "../../lib/db";
@@ -9,36 +10,23 @@ export function RightPanel() {
   const [session, setSession] = useState<Session | null>(null);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (!selectedSessionId) { setSession(null); return; }
     let cancelled = false;
+
     const refresh = () => getSession(selectedSessionId).then((s) => {
       if (!cancelled) setSession(s ?? null);
     });
-    refresh();
 
-    // Event-driven: refresh when IDB sessions change
     const onDbChanged = (e: Event) => {
       if ((e as CustomEvent).detail?.store === "sessions") refresh();
     };
     window.addEventListener("vs-db-changed", onDbChanged);
-
-    // Fast poll only while session is actively being analyzed (external process writes to IDB)
-    let interval: ReturnType<typeof setInterval> | null = null;
-    const maybeStartPoll = (s: Session | null) => {
-      if (s?.status === "analyzing" || s?.status === "pending") {
-        if (!interval) interval = setInterval(refresh, 1000);
-      } else {
-        if (interval) { clearInterval(interval); interval = null; }
-      }
-    };
-    getSession(selectedSessionId).then((s) => {
-      if (!cancelled) maybeStartPoll(s ?? null);
-    });
+    refresh();
 
     return () => {
       cancelled = true;
       window.removeEventListener("vs-db-changed", onDbChanged);
-      if (interval) clearInterval(interval);
     };
   }, [selectedSessionId, currentView]);
 
@@ -103,18 +91,17 @@ function ErrorPanel() {
 }
 
 function NextStepsPanel({ session }: { session: Session }) {
-  const steps = session.nextSteps ?? [];
+  const { setToast } = useAppStore();
+  const steps = useMemo(() => session.nextSteps ?? [], [session.nextSteps]);
   const [doneMap, setDoneMap] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(steps.map(s => [s.id, s.done]))
   );
-  const doneMapRef = useRef(doneMap);
 
   // Reset when session changes OR when nextSteps content changes (e.g. after reanalysis)
-  const stepsKey = steps.map(s => `${s.id}:${s.done}`).join(",");
+  const stepsKey = useMemo(() => steps.map(s => `${s.id}:${s.done}`).join(","), [steps]);
   useEffect(() => {
-    const map = Object.fromEntries(steps.map(s => [s.id, s.done]));
-    doneMapRef.current = map;
-    setDoneMap(map);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDoneMap(Object.fromEntries(steps.map(s => [s.id, s.done])));
   }, [stepsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const remaining = steps.filter(s => !doneMap[s.id]).length;
@@ -137,14 +124,20 @@ function NextStepsPanel({ session }: { session: Session }) {
           return (
             <div key={s.id} className="next-step"
                  onClick={() => {
-                   const newDone = !doneMapRef.current[s.id];
-                   doneMapRef.current = { ...doneMapRef.current, [s.id]: newDone };
-                   setDoneMap({ ...doneMapRef.current });
-                   putSession({
-                     ...session,
-                     nextSteps: session.nextSteps.map(ns =>
-                       ({ ...ns, done: doneMapRef.current[ns.id] ?? ns.done })
-                     ),
+                   const stepId = s.id;
+                   setDoneMap(prev => ({ ...prev, [stepId]: !prev[stepId] }));
+                   // Re-read IDB so rapid clicks don't overwrite each other
+                   getSession(session.id).then(latest => {
+                     if (!latest) return;
+                     setDoneMap(prev => {
+                       putSession({
+                         ...latest,
+                         nextSteps: latest.nextSteps.map(ns => ({ ...ns, done: prev[ns.id] ?? ns.done })),
+                       }).catch(() => {
+                         setToast({ title: "Save failed", body: "Could not save step — try again.", sessionId: null });
+                       });
+                       return prev;
+                     });
                    });
                  }}>
               <div className="next-step-check" data-done={String(done)}>
@@ -160,13 +153,16 @@ function NextStepsPanel({ session }: { session: Session }) {
         <div className="rp-section">Session context</div>
         <div className="rp-context-card">
           <div className="label">Tool</div>
-          {/* TODO: session.tool not in data model yet */}
-          <div className="value">—</div>
+          <div className="value">{session.tool ?? "—"}</div>
         </div>
         <div className="rp-context-card">
           <div className="label">Duration · Turns</div>
-          {/* TODO: session.duration and session.turns not in data model yet */}
-          <div className="value">—</div>
+          <div className="value">
+            {session.durationSecs != null
+              ? `${Math.round(session.durationSecs)}s`
+              : "—"}
+            {session.turns != null ? ` · ${session.turns}` : ""}
+          </div>
         </div>
         <div className="rp-context-card">
           <div className="label">Branch</div>
@@ -186,7 +182,7 @@ function ContextFeaturesPanel() {
   const [atRisk, setAtRisk] = useState<Feature[]>([]);
   const [shippedThisWeek, setShippedThisWeek] = useState<Feature[]>([]);
 
-  useEffect(() => {
+  const load = useCallback(() => {
     if (!activeProjectId) return;
     Promise.all([
       getFeaturesByProject(activeProjectId),
@@ -196,7 +192,6 @@ function ContextFeaturesPanel() {
       const THREE_DAYS = 3 * 86_400_000;
       const SEVEN_DAYS = 7 * 86_400_000;
 
-      // latest session timestamp per feature
       const latestByFeature = new Map<string, number>();
       for (const s of sessions) {
         if (!s.featureId) continue;
@@ -212,11 +207,16 @@ function ContextFeaturesPanel() {
 
       setShippedThisWeek(features.filter(f => {
         if (f.status !== "shipped") return false;
-        const latest = latestByFeature.get(f.id);
-        return !!latest && now - latest < SEVEN_DAYS;
+        const shippedTime = f.shippedAt
+          ? new Date(f.shippedAt).getTime()
+          : (latestByFeature.get(f.id) ?? 0);
+        return shippedTime > 0 && now - shippedTime < SEVEN_DAYS;
       }));
     });
   }, [activeProjectId]);
+
+  useEffect(() => { load(); }, [load]);
+  useDbWatch(["features", "sessions"], load);
 
   return (
     <aside className="rightpanel">
@@ -267,12 +267,18 @@ function ContextErrorsPanel() {
 
   useEffect(() => {
     if (!activeProjectId) return;
-    getErrorsByProject(activeProjectId).then(errors => {
+    const load = () => getErrorsByProject(activeProjectId).then(errors => {
       setStats({
         open: errors.filter(e => e.status === "open").length,
         fixed: errors.filter(e => e.status === "fixed").length,
       });
     });
+    load();
+    const onDbChanged = (e: Event) => {
+      if ((e as CustomEvent).detail?.store === "errors") load();
+    };
+    window.addEventListener("vs-db-changed", onDbChanged);
+    return () => window.removeEventListener("vs-db-changed", onDbChanged);
   }, [activeProjectId]);
 
   return (

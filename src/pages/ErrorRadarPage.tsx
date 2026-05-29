@@ -63,6 +63,7 @@ export function ErrorRadarPage() {
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>("open");
+  const [timeFilter, setTimeFilter] = useState<"all" | "7d">("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -102,7 +103,11 @@ export function ErrorRadarPage() {
     if (!error) return;
     const updated: ErrorItem = { ...error, status: "fixed", fixedAt: new Date().toISOString() };
     setErrors((es) => es.map((e) => (e.id === id ? updated : e)));
-    await putError(updated);
+    try {
+      await putError(updated);
+    } catch {
+      setErrors((es) => es.map((e) => (e.id === id ? error : e)));
+    }
   }
 
   async function handleIgnore(id: string) {
@@ -110,10 +115,16 @@ export function ErrorRadarPage() {
     if (!error) return;
     const updated: ErrorItem = { ...error, status: "ignored" };
     setErrors((es) => es.map((e) => (e.id === id ? updated : e)));
-    await putError(updated);
+    try {
+      await putError(updated);
+    } catch {
+      setErrors((es) => es.map((e) => (e.id === id ? error : e)));
+    }
   }
 
+  const SEVEN_DAYS_MS = 7 * 86_400_000;
   const filteredErrors = errors.filter((e) => {
+    if (timeFilter === "7d" && Date.now() - new Date(e.createdAt).getTime() > SEVEN_DAYS_MS) return false;
     if (tab === "open") return e.status === "open";
     if (tab === "fixed") return e.status === "fixed";
     if (tab === "ignored") return e.status === "ignored";
@@ -143,7 +154,13 @@ export function ErrorRadarPage() {
           <div className="title">Errors</div>
         </div>
         <div className="page-h-actions">
-          {/* TODO: "Last 7 days" filter — not implemented yet */}
+          <button
+            className="btn"
+            data-variant={timeFilter === "7d" ? "primary" : "ghost"}
+            onClick={() => setTimeFilter(timeFilter === "7d" ? "all" : "7d")}
+          >
+            Last 7 days
+          </button>
         </div>
       </div>
 

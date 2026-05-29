@@ -57,14 +57,20 @@ export const useAppStore = create<AppStore>((set) => ({
 
   // Theme state
   theme: (localStorage.getItem("vs-theme") as "dark" | "light") ?? "dark",
-  density: "regular",
-  accent: "#5e6ad2",
+  density: (localStorage.getItem("vs-density") as "compact" | "regular" | "comfy") ?? "regular",
+  accent: localStorage.getItem("vs-accent") ?? "#5e6ad2",
   setTheme: (v) => {
     localStorage.setItem("vs-theme", v);
     set({ theme: v });
   },
-  setDensity: (v) => set({ density: v }),
-  setAccent: (v) => set({ accent: v }),
+  setDensity: (v) => {
+    localStorage.setItem("vs-density", v);
+    set({ density: v });
+  },
+  setAccent: (v) => {
+    localStorage.setItem("vs-accent", v);
+    set({ accent: v });
+  },
 
   // Toast notification
   toast: null,

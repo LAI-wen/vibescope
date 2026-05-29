@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid";
-import { putSession, getAllProjects } from "./db";
+import { putSession, getSession, getAllProjects } from "./db";
 import { QUEUE_SERVER } from "./config";
 import { useAppStore } from "../store/useAppStore";
 import type { Feature, Session } from "../types/index";
@@ -38,6 +38,10 @@ type QueueItem = {
     commitHash: string;
     commitMessage: string;
     projectDir: string;
+    branch?: string;
+    tool?: string;
+    durationSecs?: number;
+    turns?: number;
     status?: "pending" | "done";
     analysisNote?: string;
     analysis?: {
@@ -52,10 +56,21 @@ type QueueItem = {
   };
 };
 
+// Per-file retry counts — reset only when the item is successfully processed or deleted
+const _retries = new Map<string, number>();
+const MAX_RETRIES = 3;
+
+// Projects cache — avoids re-reading IDB on every drain cycle (every 30s)
+let _cachedProjects: import("../types/index").Project[] | null = null;
+window.addEventListener("vs-db-changed", (e) => {
+  if ((e as CustomEvent).detail?.store === "projects") _cachedProjects = null;
+});
+
 export async function drainQueue(activeProjectId: string | null): Promise<number> {
   let res: Response;
-  // Load all projects so we can match by repoPath
-  const allProjects = await getAllProjects().catch(() => []);
+  // Use cache to avoid re-reading IDB on every drain cycle; invalidated on project changes
+  if (!_cachedProjects) _cachedProjects = await getAllProjects().catch(() => []);
+  const allProjects = _cachedProjects;
   try {
     res = await fetch(`${QUEUE_SERVER}/api/queue`);
   } catch {
@@ -98,6 +113,10 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
         projectDir: data.projectDir,
         featureId: analysis?.featureId ?? undefined,
         featureGuess: analysis?.featureGuess ?? undefined,
+        branch: data.branch,
+        tool: data.tool,
+        durationSecs: data.durationSecs,
+        turns: data.turns,
         title: data.commitMessage.split("\n")[0].slice(0, 60),
         commitHash: data.commitHash,
         commitMessage: data.commitMessage,
@@ -113,15 +132,33 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
         createdAt: data.createdAt,
         analysisNote,
       };
-      await putSession(session);
-      newSessions.push(session);
+      // Idempotency: skip only if existing session is already done/error.
+      // If existing is pending and we now have a full analysis, overwrite it.
+      const existing = await getSession(data.commitHash);
+      const shouldWrite = !existing || (existing.status === "pending" && !isPending);
+      if (shouldWrite) {
+        await putSession(session);
+        if (!existing) newSessions.push(session);
+      }
       processed++;
+      _retries.delete(file);
       await fetch(`${QUEUE_SERVER}/api/queue/${encodeURIComponent(file)}`, {
         method: "DELETE",
       }).catch(() => {});
     } catch {
+      const retries = (_retries.get(file) ?? 0) + 1;
+      _retries.set(file, retries);
+      if (retries >= MAX_RETRIES) {
+        _retries.delete(file);
+        await fetch(`${QUEUE_SERVER}/api/queue/${encodeURIComponent(file)}`, { method: "DELETE" }).catch(() => {});
+        const hash = file.replace(/\.json$/, "").slice(0, 7);
+        useAppStore.getState().setToast({
+          title: "Session dropped",
+          body: `Commit ${hash} failed 3 times and was removed — check ~/.vibescope/hook.log`,
+          sessionId: null,
+        });
+      }
       failed++;
-      // leave in queue for retry next cycle
     }
   }
 

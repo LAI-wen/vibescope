@@ -1742,6 +1742,20 @@ button { font: inherit; color: inherit; }
   transition: opacity 80ms, color 80ms, background 80ms;
 }
 .fb-strip-session-item:hover .fb-strip-session-unassign { opacity: 1; }
+.fb-strip-session-item:hover .fb-strip-session-move { opacity: 1; }
+.fb-strip-session-move {
+  flex-shrink: 0;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text-dim);
+  font-size: 11px;
+  padding: 2px 4px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 80ms;
+  max-width: 100px;
+}
 .fb-strip-session-unassign:hover {
   color: var(--red);
   background: color-mix(in oklab, var(--red) 10%, transparent);

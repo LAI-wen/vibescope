@@ -5,7 +5,7 @@ import { drainQueue } from "./lib/queueReader";
 import { QUEUE_SERVER } from "./lib/config";
 
 export default function App() {
-  const { activeProjectId, theme, density, accent } = useAppStore();
+  const { activeProjectId, theme, density, accent, sidebarCollapsed, setSidebarCollapsed, rightCollapsed, setRightCollapsed } = useAppStore();
 
   // Apply design tokens to document root
   useEffect(() => {
@@ -21,29 +21,42 @@ export default function App() {
     root.style.setProperty("--accent-fg", luminance > 160 ? "#08090a" : "#ffffff");
   }, [theme, density, accent]);
 
+  // Global keyboard shortcuts
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey && !e.ctrlKey) return;
+      if (e.key === "\\") { e.preventDefault(); setSidebarCollapsed(!sidebarCollapsed); }
+      if (e.key === ".") { e.preventDefault(); setRightCollapsed(!rightCollapsed); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sidebarCollapsed, setSidebarCollapsed, rightCollapsed, setRightCollapsed]);
+
   // Drain queue: immediate on SSE "drain" event, fallback poll every 30s
   useEffect(() => {
-    drainQueue(activeProjectId);
+    drainQueue(activeProjectId).catch(() => {});
 
     let es: EventSource | null = null;
     let cancelled = false;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
     function connect() {
       if (cancelled) return; // prevent stale reconnect after project switch
       es = new EventSource(`${QUEUE_SERVER}/notify`);
-      es.addEventListener("drain", () => drainQueue(activeProjectId));
+      es.addEventListener("drain", () => drainQueue(activeProjectId).catch(() => {}));
       es.onerror = () => {
         es?.close();
-        setTimeout(connect, 5_000);
+        reconnectTimer = setTimeout(connect, 5_000);
       };
     }
     connect();
 
-    const interval = setInterval(() => drainQueue(activeProjectId), 30_000);
+    const interval = setInterval(() => drainQueue(activeProjectId).catch(() => {}), 30_000);
     return () => {
       cancelled = true;
       es?.close();
       clearInterval(interval);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
     };
   }, [activeProjectId]);
 

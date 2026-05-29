@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useDbWatch } from "../hooks/useDbWatch";
 import Icons, { StatusIcon } from "../components/ui/Icons";
 import { buildHeatmap } from "../lib/heatmap";
 import { useAppStore } from "../store/useAppStore";
@@ -47,12 +48,15 @@ export function SessionDetailPage() {
 
     const refresh = async () => {
       const s = await getSession(selectedSessionId);
-      if (!s) return;
+      if (!s) {
+        if (poll) { clearInterval(poll); poll = null; }
+        return;
+      }
       setSession(s);
-      // Stop polling once analysis is complete
-      if (poll && s.status !== "analyzing" && s.status !== "pending") {
-        clearInterval(poll);
-        poll = null;
+      if (s.status === "analyzing" || s.status === "pending") {
+        if (!poll) poll = setInterval(refresh, 800);
+      } else {
+        if (poll) { clearInterval(poll); poll = null; }
       }
     };
 
@@ -62,14 +66,7 @@ export function SessionDetailPage() {
     };
     window.addEventListener("vs-db-changed", onDbChanged);
 
-    // Load initial state, then only poll if the session is in-progress
-    getSession(selectedSessionId).then((s) => {
-      if (!s) return;
-      setSession(s);
-      if (s.status === "analyzing" || s.status === "pending") {
-        poll = setInterval(refresh, 800);
-      }
-    });
+    refresh();
 
     return () => {
       window.removeEventListener("vs-db-changed", onDbChanged);
@@ -79,29 +76,28 @@ export function SessionDetailPage() {
 
   useEffect(() => {
     if (!activeProjectId) return;
-    getSessionsByProject(activeProjectId).then(setAllSessions);
+    let cancelled = false;
+    Promise.all([
+      getSessionsByProject(activeProjectId),
+      getFeaturesByProject(activeProjectId),
+    ]).then(([sess, feats]) => {
+      if (cancelled) return;
+      setAllSessions(sess);
+      setFeatures(feats);
+    });
+    return () => { cancelled = true; };
   }, [activeProjectId]);
 
   // Auto-navigate to first session when it arrives during first-run state
-  useEffect(() => {
+  useDbWatch(["sessions"], () => {
     if (selectedSessionId || !activeProjectId || allSessions.length !== 0) return;
-    const onDbChanged = (e: Event) => {
-      if ((e as CustomEvent).detail?.store !== "sessions") return;
-      getSessionsByProject(activeProjectId).then((sessions) => {
-        if (sessions.length > 0) {
-          setAllSessions(sessions);
-          navigateTo("session-detail", { sessionId: sessions[0].id });
-        }
-      });
-    };
-    window.addEventListener("vs-db-changed", onDbChanged);
-    return () => window.removeEventListener("vs-db-changed", onDbChanged);
-  }, [selectedSessionId, activeProjectId, allSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!activeProjectId) return;
-    getFeaturesByProject(activeProjectId).then(setFeatures);
-  }, [activeProjectId]);
+    getSessionsByProject(activeProjectId).then((sessions) => {
+      if (sessions.length > 0) {
+        setAllSessions(sessions);
+        navigateTo("session-detail", { sessionId: sessions[0].id });
+      }
+    });
+  });
 
   useEffect(() => {
     if (!session || session.status === "analyzing" || session.viewedAt) return;
@@ -128,70 +124,68 @@ export function SessionDetailPage() {
     return <AnalyzingState />;
   }
 
+  async function handleFill() {
+    if (filling || !session.projectDir) return;
+    setFilling(true);
+    const pending = { ...session, status: "analyzing" as const };
+    setSession(pending);
+    await putSession(pending);
+    try {
+      const res = await fetch(`${QUEUE_SERVER}/api/reanalyze-session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectDir: session.projectDir,
+          commitHash: session.commitHash,
+          commitMessage: session.commitMessage,
+          branch: session.branch,
+        }),
+      });
+      let json: Record<string, unknown>;
+      try {
+        json = await res.json();
+      } catch {
+        throw new Error("Queue server unavailable — make sure VibeScope is running");
+      }
+      if (!res.ok || !json.ok) throw new Error((json.error as string) ?? "reanalysis failed");
+      const a = json.analysis as Record<string, unknown> | undefined;
+      if (!a || typeof a !== "object" || typeof a.summary !== "string" || !Array.isArray(a.changedFiles) || !Array.isArray(a.risks) || !Array.isArray(a.nextSteps)) {
+        throw new Error("Server returned malformed analysis — please try again");
+      }
+      const updated: Session = {
+        ...session,
+        featureId: (a.featureId as string | null) ?? undefined,
+        featureGuess: (a.featureGuess as string | null) ?? undefined,
+        summary: a.summary as string,
+        changedFiles: a.changedFiles as Session["changedFiles"],
+        risks: a.risks as Session["risks"],
+        nextSteps: (a.nextSteps as Array<{ text: string }>).map((s) => ({
+          id: crypto.randomUUID(),
+          text: s.text,
+          done: false,
+        })),
+        status: "done",
+        analysisNote: undefined,
+      };
+      setSession(updated);
+      await putSession(updated);
+    } catch (error) {
+      const latest = await getSession(session.commitHash ?? session.id).catch(() => null);
+      const base = latest ?? session;
+      const restored: Session = {
+        ...base,
+        status: "pending",
+        analysisNote: error instanceof Error ? error.message : "Could not reanalyze right now.",
+      };
+      setSession(restored);
+      await putSession(restored);
+    } finally {
+      setFilling(false);
+    }
+  }
+
   if (session.status === "pending") {
-    return (
-      <PendingState
-        session={session}
-        filling={filling}
-        onFill={async () => {
-          if (filling || !session.projectDir) return;
-          setFilling(true);
-          const pending = { ...session, status: "analyzing" as const };
-          setSession(pending);
-          await putSession(pending);
-          try {
-            const res = await fetch(`${QUEUE_SERVER}/api/reanalyze-session`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                projectDir: session.projectDir,
-                commitHash: session.commitHash,
-                commitMessage: session.commitMessage,
-                branch: session.branch,
-              }),
-            });
-            let json: Record<string, unknown>;
-            try {
-              json = await res.json();
-            } catch {
-              throw new Error("Queue server unavailable — make sure VibeScope is running");
-            }
-            if (!res.ok || !json.ok) throw new Error((json.error as string) ?? "reanalysis failed");
-            const a = json.analysis as Record<string, unknown> | undefined;
-            if (!a || typeof a !== "object" || typeof a.summary !== "string" || !Array.isArray(a.changedFiles) || !Array.isArray(a.risks) || !Array.isArray(a.nextSteps)) {
-              throw new Error("Server returned malformed analysis — please try again");
-            }
-            const updated: Session = {
-              ...session,
-              featureId: (a.featureId as string | null) ?? undefined,
-              featureGuess: (a.featureGuess as string | null) ?? undefined,
-              summary: a.summary as string,
-              changedFiles: a.changedFiles as Session["changedFiles"],
-              risks: a.risks as Session["risks"],
-              nextSteps: (a.nextSteps as Array<{ text: string }>).map((s) => ({
-                id: crypto.randomUUID(),
-                text: s.text,
-                done: false,
-              })),
-              status: "done",
-              analysisNote: undefined,
-            };
-            setSession(updated);
-            await putSession(updated);
-          } catch (error) {
-            const restored: Session = {
-              ...session,
-              status: "pending",
-              analysisNote: error instanceof Error ? error.message : "Could not reanalyze right now.",
-            };
-            setSession(restored);
-            await putSession(restored);
-          } finally {
-            setFilling(false);
-          }
-        }}
-      />
-    );
+    return <PendingState session={session} filling={filling} onFill={handleFill} />;
   }
 
   const idx = allSessions.findIndex((s) => s.id === session.id);
