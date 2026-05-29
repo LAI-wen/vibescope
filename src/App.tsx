@@ -3,6 +3,7 @@ import { AppShell } from "./components/layout/AppShell";
 import { useAppStore } from "./store/useAppStore";
 import { drainQueue, setupProjectsCache } from "./lib/queueReader";
 import { QUEUE_SERVER } from "./lib/config";
+import { getAllProjects } from "./lib/db";
 
 export default function App() {
   const { activeProjectId, theme, density, accent, sidebarCollapsed, setSidebarCollapsed, rightCollapsed, setRightCollapsed } = useAppStore();
@@ -34,6 +35,24 @@ export default function App() {
 
   useEffect(() => setupProjectsCache(), []);
 
+  // Sync server port from Electron IPC to localStorage (no-op in web/browser mode)
+  useEffect(() => {
+    window.electronAPI?.getPort().then((port) => {
+      const current = localStorage.getItem("vs-queue-port");
+      if (String(port) !== current) {
+        localStorage.setItem("vs-queue-port", String(port));
+      }
+    });
+  }, []);
+
+  // Navigate to session when user clicks a macOS notification
+  useEffect(() => {
+    const cleanup = window.electronAPI?.onNavigate((sessionId) => {
+      useAppStore.getState().navigateTo("session-detail", { sessionId });
+    });
+    return () => cleanup?.();
+  }, []);
+
   // Drain queue: immediate on SSE "drain" event, fallback poll every 30s
   useEffect(() => {
     drainQueue(activeProjectId).catch(() => {});
@@ -45,7 +64,14 @@ export default function App() {
     function connect() {
       if (cancelled) return; // prevent stale reconnect after project switch
       es = new EventSource(`${QUEUE_SERVER}/notify`);
-      es.addEventListener("drain", () => drainQueue(activeProjectId).catch(() => {}));
+      es.onopen = () => {
+        window.dispatchEvent(new CustomEvent("vs-drain"));
+        drainQueue(activeProjectId).catch(() => {});
+      };
+      es.addEventListener("drain", () => {
+        window.dispatchEvent(new CustomEvent("vs-drain"));
+        drainQueue(activeProjectId).catch(() => {});
+      });
       es.onerror = () => {
         es?.close();
         reconnectTimer = setTimeout(connect, 5_000);
