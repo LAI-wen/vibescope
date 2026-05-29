@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { LeftSidebar } from "./LeftSidebar";
 import { RightPanel } from "./RightPanel";
 import { useAppStore } from "../../store/useAppStore";
-import { deleteSession, getAllProjects } from "../../lib/db";
+import { deleteSession, getAllProjects, getSessionsByProject } from "../../lib/db";
 import { ChevronRight, PanelLeft, PanelRight, Sun, Moon, Sparkle, Plus, Trash } from "../ui/Icons";
 import { Onboarding } from "../ui/Onboarding";
+import { WaitingScreen } from "../ui/WaitingScreen";
 import { SessionDetailPage } from "../../pages/SessionDetailPage";
 import { FeatureBoardPage } from "../../pages/FeatureBoardPage";
 import { ErrorRadarPage } from "../../pages/ErrorRadarPage";
@@ -91,15 +92,40 @@ export function AppShell() {
     setPendingDeleteId,
     selectedSessionId,
     navigateTo,
+    activeProjectId,
   } = useAppStore();
 
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [showWaiting, setShowWaiting] = useState(false);
+  const [activeProjectName, setActiveProjectName] = useState("");
 
   useEffect(() => {
     getAllProjects().then(projects => {
       if (projects.length === 0) setShowOnboarding(true);
     });
   }, []);
+
+  useEffect(() => {
+    if (!activeProjectId) return;
+    getAllProjects().then(projects => {
+      const p = projects.find(p => p.id === activeProjectId);
+      setActiveProjectName(p?.name ?? "");
+    });
+    getSessionsByProject(activeProjectId).then(sessions => {
+      setShowWaiting(sessions.length === 0);
+    });
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    if (!activeProjectId || !showWaiting) return;
+    const onDbChanged = () => {
+      getSessionsByProject(activeProjectId).then(sessions => {
+        if (sessions.length > 0) setShowWaiting(false);
+      });
+    };
+    window.addEventListener("vs-db-changed", onDbChanged);
+    return () => window.removeEventListener("vs-db-changed", onDbChanged);
+  }, [activeProjectId, showWaiting]);
 
   // Centralized auto-dismiss: any toast clears after 5s, resets timer when toast changes
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -134,7 +160,11 @@ export function AppShell() {
 
       <main className="main">
         <Topbar />
-        {currentView === "session-detail" && <SessionDetailPage />}
+        {currentView === "session-detail" && (
+          showWaiting
+            ? <WaitingScreen projectName={activeProjectName} onSkip={() => setShowWaiting(false)} />
+            : <SessionDetailPage />
+        )}
         {currentView === "feature-board"  && <FeatureBoardPage />}
         {currentView === "error-radar"    && <ErrorRadarPage />}
         {currentView === "settings"       && <SettingsPage />}
