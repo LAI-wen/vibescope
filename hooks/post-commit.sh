@@ -81,8 +81,8 @@ try:
         base['durationSecs'] = float(duration)
     if turns:
         base['turns'] = int(turns)
-except (ValueError, TypeError):
-    pass
+except (ValueError, TypeError) as e:
+    log_err(f'Failed to parse session metadata (duration={duration!r} turns={turns!r}): {e}')
 
 if not raw:
     write({**base, 'status': 'pending',

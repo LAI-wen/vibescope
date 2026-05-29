@@ -362,9 +362,15 @@ function DataTab() {
     try {
       const text = await file.text();
       const bundle = JSON.parse(text) as ExportBundle;
-      if (bundle.version !== 1 || !Array.isArray(bundle.projects)) {
+      if (
+        bundle.version !== 1 ||
+        !Array.isArray(bundle.projects) ||
+        !Array.isArray(bundle.sessions) ||
+        !Array.isArray(bundle.features) ||
+        !Array.isArray(bundle.errors)
+      ) {
         setImportState("error");
-        setImportMsg("Not a valid VibeScope export file.");
+        setImportMsg("Not a valid VibeScope export file — missing required fields.");
         return;
       }
       await Promise.all([
