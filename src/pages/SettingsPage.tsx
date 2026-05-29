@@ -1,7 +1,12 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Icons from "../components/ui/Icons";
 import { useAppStore } from "../store/useAppStore";
 import { QUEUE_SERVER } from "../lib/config";
+import {
+  getAllProjects, getAllSessions, getAllFeatures, getAllErrors,
+  putProject, putSession, putFeature, putError,
+} from "../lib/db";
+import type { Project, Session, Feature, ErrorItem } from "../types/index";
 
 const POST_COMMIT_HOOK = `#!/bin/bash
 set -e
@@ -19,6 +24,11 @@ BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
 DIFF=$(git diff HEAD~1 2>/dev/null || git show HEAD --stat)
 FEATURE_LIST=$(cat ~/.vibescope/projects/current-features.json 2>/dev/null || echo "[]")
 
+# Optional Claude Code metadata (set by the tool when it triggers the commit)
+VS_TOOL="${CLAUDE_TOOL:-}"
+VS_DURATION="${CLAUDE_DURATION:-}"
+VS_TURNS="${CLAUDE_TURNS:-}"
+
 # Cap diff at 12 KB to stay well within env var limits
 DIFF_CAPPED=$(printf '%s' "$DIFF" | head -c 12288)
 
@@ -31,6 +41,9 @@ _VS_MSG="$COMMIT_MSG" \
 _VS_DIR="$PROJECT_DIR" \
 _VS_BRANCH="$BRANCH" \
 _VS_RAW="$RAW_ANALYSIS" \
+_VS_TOOL="$VS_TOOL" \
+_VS_DURATION="$VS_DURATION" \
+_VS_TURNS="$VS_TURNS" \
 python3 <<'PY' || true
 import os, json, datetime
 
@@ -39,6 +52,9 @@ msg      = os.environ['_VS_MSG']
 dir_     = os.environ['_VS_DIR']
 branch   = os.environ.get('_VS_BRANCH', '') or None
 raw      = os.environ.get('_VS_RAW', '').strip()
+tool     = os.environ.get('_VS_TOOL', '').strip() or None
+duration = os.environ.get('_VS_DURATION', '').strip()
+turns    = os.environ.get('_VS_TURNS', '').strip()
 created  = datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
 queue    = os.path.expanduser('~/.vibescope/queue')
 log_path = os.path.expanduser('~/.vibescope/hook.log')
@@ -67,6 +83,15 @@ def extract_json(s):
 base = {'commitHash': hash_, 'commitMessage': msg, 'projectDir': dir_, 'createdAt': created}
 if branch:
     base['branch'] = branch
+if tool:
+    base['tool'] = tool
+try:
+    if duration:
+        base['durationSecs'] = float(duration)
+    if turns:
+        base['turns'] = int(turns)
+except (ValueError, TypeError):
+    pass
 
 if not raw:
     write({**base, 'status': 'pending',
@@ -104,7 +129,7 @@ function CopyButton({ text }: { text: string }) {
 
 const ACCENT_OPTIONS = ["#5e6ad2", "#7c3aed", "#06b6d4", "#22c55e", "#f97316", "#ef4444"];
 
-type Tab = "hooks" | "appearance";
+type Tab = "hooks" | "appearance" | "data";
 
 // ── Hooks Tab ─────────────────────────────────────────────
 function HooksTab() {
@@ -291,6 +316,130 @@ function AppearanceTab() {
   );
 }
 
+// ── Data Tab ─────────────────────────────────────────────
+type ExportBundle = {
+  version: 1;
+  exportedAt: string;
+  projects: Project[];
+  sessions: Session[];
+  features: Feature[];
+  errors: ErrorItem[];
+};
+
+function DataTab() {
+  const [exporting, setExporting] = useState(false);
+  const [importState, setImportState] = useState<"idle" | "ok" | "error">("idle");
+  const [importMsg, setImportMsg] = useState("");
+  const [importCount, setImportCount] = useState<{ projects: number; sessions: number; features: number; errors: number } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  async function handleExport() {
+    setExporting(true);
+    try {
+      const [projects, sessions, features, errors] = await Promise.all([
+        getAllProjects(), getAllSessions(), getAllFeatures(), getAllErrors(),
+      ]);
+      const bundle: ExportBundle = {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        projects, sessions, features, errors,
+      };
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `vibescope-export-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleImport(file: File) {
+    setImportState("idle");
+    setImportCount(null);
+    try {
+      const text = await file.text();
+      const bundle = JSON.parse(text) as ExportBundle;
+      if (bundle.version !== 1 || !Array.isArray(bundle.projects)) {
+        setImportState("error");
+        setImportMsg("Not a valid VibeScope export file.");
+        return;
+      }
+      await Promise.all([
+        ...bundle.projects.map(putProject),
+        ...bundle.sessions.map(putSession),
+        ...bundle.features.map(putFeature),
+        ...bundle.errors.map(putError),
+      ]);
+      setImportCount({
+        projects: bundle.projects.length,
+        sessions: bundle.sessions.length,
+        features: bundle.features.length,
+        errors: bundle.errors.length,
+      });
+      setImportState("ok");
+      setImportMsg("");
+    } catch {
+      setImportState("error");
+      setImportMsg("Failed to read or import the file — is it a valid VibeScope export?");
+    }
+  }
+
+  return (
+    <div className="st-section">
+      <div className="st-field">
+        <label className="st-field-label">Export data</label>
+        <div className="st-field-hint">Download all your projects, sessions, features, and errors as a JSON file.</div>
+        <button
+          className="btn"
+          data-variant="primary"
+          onClick={handleExport}
+          disabled={exporting}
+          style={{ marginTop: 8 }}
+        >
+          {exporting ? "Exporting…" : <><Icons.Copy size={12}/> Export all data</>}
+        </button>
+      </div>
+
+      <div className="st-field" style={{ marginTop: 16 }}>
+        <label className="st-field-label">Import data</label>
+        <div className="st-field-hint">
+          Merges data from a VibeScope export file. Existing records with the same ID are overwritten.
+        </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json,application/json"
+          style={{ display: "none" }}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleImport(file);
+            e.target.value = "";
+          }}
+        />
+        <button
+          className="btn"
+          onClick={() => fileRef.current?.click()}
+          style={{ marginTop: 8 }}
+        >
+          Choose file…
+        </button>
+        {importState === "ok" && importCount && (
+          <div style={{ marginTop: 8, fontSize: 11, color: "var(--green)" }}>
+            ✓ Imported: {importCount.projects} projects, {importCount.sessions} sessions,{" "}
+            {importCount.features} features, {importCount.errors} errors.
+          </div>
+        )}
+        {importState === "error" && (
+          <div style={{ marginTop: 8, fontSize: 11, color: "var(--red)" }}>{importMsg}</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ── Main Page ─────────────────────────────────────────────
 export function SettingsPage() {
   const [tab, setTab] = useState<Tab>("hooks");
@@ -312,10 +461,12 @@ export function SettingsPage() {
       <div className="st-tabs">
         <button className="st-tab" data-active={String(tab === "hooks")} onClick={() => setTab("hooks")}>Hook Setup</button>
         <button className="st-tab" data-active={String(tab === "appearance")} onClick={() => setTab("appearance")}>Appearance</button>
+        <button className="st-tab" data-active={String(tab === "data")} onClick={() => setTab("data")}>Data</button>
       </div>
 
       {tab === "hooks" && <HooksTab/>}
       {tab === "appearance" && <AppearanceTab/>}
+      {tab === "data" && <DataTab/>}
     </div>
   );
 }

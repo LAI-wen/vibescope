@@ -14,6 +14,11 @@ BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "")
 DIFF=$(git diff HEAD~1 2>/dev/null || git show HEAD --stat)
 FEATURE_LIST=$(cat ~/.vibescope/projects/current-features.json 2>/dev/null || echo "[]")
 
+# Optional Claude Code metadata (set by the tool when it triggers the commit)
+VS_TOOL="${CLAUDE_TOOL:-}"
+VS_DURATION="${CLAUDE_DURATION:-}"
+VS_TURNS="${CLAUDE_TURNS:-}"
+
 # Cap diff at 12 KB to stay well within env var limits
 DIFF_CAPPED=$(printf '%s' "$DIFF" | head -c 12288)
 
@@ -27,6 +32,9 @@ _VS_MSG="$COMMIT_MSG" \
 _VS_DIR="$PROJECT_DIR" \
 _VS_BRANCH="$BRANCH" \
 _VS_RAW="$RAW_ANALYSIS" \
+_VS_TOOL="$VS_TOOL" \
+_VS_DURATION="$VS_DURATION" \
+_VS_TURNS="$VS_TURNS" \
 python3 <<'PY' || true
 import os, json, datetime
 
@@ -35,6 +43,9 @@ msg      = os.environ['_VS_MSG']
 dir_     = os.environ['_VS_DIR']
 branch   = os.environ.get('_VS_BRANCH', '') or None
 raw      = os.environ.get('_VS_RAW', '').strip()
+tool     = os.environ.get('_VS_TOOL', '').strip() or None
+duration = os.environ.get('_VS_DURATION', '').strip()
+turns    = os.environ.get('_VS_TURNS', '').strip()
 created  = datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%SZ')
 queue    = os.path.expanduser('~/.vibescope/queue')
 log_path = os.path.expanduser('~/.vibescope/hook.log')
@@ -63,6 +74,15 @@ def extract_json(s):
 base = {'commitHash': hash_, 'commitMessage': msg, 'projectDir': dir_, 'createdAt': created}
 if branch:
     base['branch'] = branch
+if tool:
+    base['tool'] = tool
+try:
+    if duration:
+        base['durationSecs'] = float(duration)
+    if turns:
+        base['turns'] = int(turns)
+except (ValueError, TypeError):
+    pass
 
 if not raw:
     write({**base, 'status': 'pending',
