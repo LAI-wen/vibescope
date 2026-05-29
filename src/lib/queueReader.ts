@@ -183,19 +183,33 @@ export async function drainQueue(activeProjectId: string | null): Promise<number
     });
   }
 
-  // Send macOS notification for each new session
+  // Send notification for each new done session
+  const electronAPI = (window as Window).electronAPI;
   for (const s of newSessions) {
-    const highRisks = (s.risks ?? []).filter((r) => r.severity === "high").length;
-    const body = s.status === "pending"
-      ? s.analysisNote ?? "Analysis pending until Claude quota returns"
-      : highRisks > 0
-        ? `${highRisks} high-risk file${highRisks > 1 ? "s" : ""} changed — tap to review`
-        : (s.summary ?? "").slice(0, 80);
-    // In Electron: use native IPC. In browser: fall back to server osascript endpoint.
-    const electronAPI = (window as unknown as { electronAPI?: { notifyOS: (t: string, b: string) => void } }).electronAPI;
-    if (electronAPI) {
-      electronAPI.notifyOS(s.title, body);
+    const failed = s.status === "pending";
+    const highRiskFiles = (s.risks ?? [])
+      .filter((r) => r.severity === "high")
+      .map((r) => r.title);
+    if (electronAPI?.notifyAnalysisComplete) {
+      const matchedProject = allProjects.find((p) => p.id === s.projectId);
+      electronAPI.notifyAnalysisComplete({
+        sessionId: s.id,
+        projectName: matchedProject?.name ?? "",
+        highRiskFiles,
+        summary: s.summary ?? "",
+        failed,
+        failureReason: s.analysisNote,
+        notifyHighRisk: true,
+        notifyAll: true,
+        notifyFailures: true,
+      });
     } else {
+      const highRisks = highRiskFiles.length;
+      const body = failed
+        ? s.analysisNote ?? "Analysis pending until Claude quota returns"
+        : highRisks > 0
+          ? `${highRisks} high-risk item${highRisks > 1 ? "s" : ""} — tap to review`
+          : (s.summary ?? "").slice(0, 80);
       fetch(`${QUEUE_SERVER}/api/notify-os`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
