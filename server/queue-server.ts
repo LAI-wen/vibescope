@@ -196,15 +196,42 @@ async function runGitShow(projectDir: string, commitHash: string): Promise<strin
 // POST /api/install-hook: copies post-commit.sh into the given repo's .git/hooks/
 app.post("/api/install-hook", express.json(), (req, res) => {
   const repoPath = req.body?.repoPath as string | undefined;
+  const force = Boolean(req.body?.force);
   if (!repoPath) { res.status(400).json({ error: "repoPath required" }); return; }
   const safeDir = safeProjectDir(repoPath);
   if (!safeDir) { res.status(400).json({ error: "repoPath must be within home directory" }); return; }
   const hooksDir = path.join(safeDir, ".git", "hooks");
   if (!fs.existsSync(hooksDir)) { res.status(400).json({ error: "not a git repo (no .git/hooks)" }); return; }
   const dest = path.join(hooksDir, "post-commit");
+  if (fs.existsSync(dest)) {
+    const existing = fs.readFileSync(dest, "utf8");
+    if (!existing.includes("vibescope")) {
+      if (!force) {
+        res.json({ ok: false, existingHook: true });
+        return;
+      }
+      // Append our hook to the existing one
+      fs.appendFileSync(dest, `\n# --- VibeScope ---\n${fs.readFileSync(HOOK_SRC, "utf8")}`);
+      fs.chmodSync(dest, 0o755);
+      res.json({ ok: true, dest });
+      return;
+    }
+  }
   fs.copyFileSync(HOOK_SRC, dest);
   fs.chmodSync(dest, 0o755);
   res.json({ ok: true, dest });
+});
+
+// POST /api/hook-status: check if a repo has the VibeScope hook installed
+app.post("/api/hook-status", express.json(), (req, res) => {
+  const repoPath = req.body?.repoPath as string | undefined;
+  if (!repoPath) { res.status(400).json({ error: "repoPath required" }); return; }
+  const safeDir = safeProjectDir(repoPath);
+  if (!safeDir) { res.status(400).json({ error: "repoPath must be within home directory" }); return; }
+  const hookPath = path.join(safeDir, ".git", "hooks", "post-commit");
+  if (!fs.existsSync(hookPath)) { res.json({ installed: false }); return; }
+  const content = fs.readFileSync(hookPath, "utf8");
+  res.json({ installed: content.includes("vibescope") });
 });
 
 // POST /api/features: app syncs current project features so the hook can read them

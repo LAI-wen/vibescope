@@ -4,6 +4,7 @@ import { useAppStore } from "../../store/useAppStore";
 import { getAllProjects, putProject, deleteProject } from "../../lib/db";
 import { nanoid } from "nanoid";
 import type { Project } from "../../types/index";
+import { SetupScreen } from "../ui/SetupScreen";
 
 function projectColor(name: string): string {
   const colors = ["#5e6ad2", "#7c3aed", "#06b6d4", "#22c55e", "#f97316", "#ef4444"];
@@ -26,6 +27,7 @@ export function ProjectSwitcher() {
   const [editUrl, setEditUrl] = useState("");
   const [editUrlError, setEditUrlError] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [setupProject, setSetupProject] = useState<{ name: string; repoPath: string } | null>(null);
   const projRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -62,10 +64,11 @@ export function ProjectSwitcher() {
   async function handleConfirmAddProject() {
     const name = newProjName.trim();
     if (!name) return;
+    const repoPath = newProjPath.trim();
     const project: Project = {
       id: nanoid(),
       name,
-      repoPath: newProjPath.trim() || undefined,
+      repoPath: repoPath || undefined,
       defaultBranch: "main",
       createdAt: new Date().toISOString(),
     };
@@ -77,6 +80,9 @@ export function ProjectSwitcher() {
     setNewProjName("");
     setNewProjPath("");
     setProjOpen(false);
+    if (repoPath) {
+      setSetupProject({ name, repoPath });
+    }
   }
 
   function openEditProject(p: Project) {
@@ -302,5 +308,13 @@ export function ProjectSwitcher() {
         </div>
       )}
     </div>
+
+    {setupProject && (
+      <SetupScreen
+        projectName={setupProject.name}
+        repoPath={setupProject.repoPath}
+        onDone={() => setSetupProject(null)}
+      />
+    )}
   );
 }
