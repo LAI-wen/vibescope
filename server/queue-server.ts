@@ -6,6 +6,7 @@ import { exec, spawn } from "child_process";
 
 const app = express();
 const PORT = parseInt(process.env.VS_PORT ?? "3333", 10);
+let activePort = PORT;
 const QUEUE_DIR = path.join(os.homedir(), ".vibescope", "queue");
 const HOME_DIR = os.homedir();
 
@@ -61,6 +62,10 @@ app.get("/notify", (req, res) => {
   res.write(": connected\n\n");
   sseClients.add(res);
   req.on("close", () => sseClients.delete(res));
+});
+
+app.get("/health", (_req, res) => {
+  res.json({ ok: true, port: activePort });
 });
 
 // POST /notify: hook calls this after writing a queue file (triggers SSE drain event)
@@ -127,13 +132,30 @@ Output ONLY valid JSON (no markdown fences):
 }
 
 function parseAnalysis(raw: string): RawAnalysis | null {
-  const match = raw.match(/\{.*\}/s);
-  if (!match) return null;
-  try {
-    return JSON.parse(match[0]) as RawAnalysis;
-  } catch {
-    return null;
+  // Strip markdown fences then scan for each '{' position, trying brace-matched JSON at each.
+  // Mirrors Python's JSONDecoder.raw_decode approach: don't give up on the first failed parse.
+  const text = raw.replace(/```(?:json)?\n?([\s\S]*?)```/g, "$1").trim();
+  for (let start = text.indexOf("{"); start !== -1; start = text.indexOf("{", start + 1)) {
+    let depth = 0;
+    let inString = false;
+    let escape = false;
+    for (let i = start; i < text.length; i++) {
+      const ch = text[i];
+      if (escape) { escape = false; continue; }
+      if (ch === "\\" && inString) { escape = true; continue; }
+      if (ch === '"') { inString = !inString; continue; }
+      if (inString) continue;
+      if (ch === "{") depth++;
+      else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          try { return JSON.parse(text.slice(start, i + 1)) as RawAnalysis; }
+          catch { break; } // this balanced pair isn't valid JSON; try next '{'
+        }
+      }
+    }
   }
+  return null;
 }
 
 function runCommand(command: string, args: string[], input?: string): Promise<{ stdout: string; stderr: string; code: number }> {
@@ -161,11 +183,14 @@ async function runClaudeAnalysis(prompt: string): Promise<RawAnalysis> {
 }
 
 async function runGitShow(projectDir: string, commitHash: string): Promise<string> {
-  const result = await runCommand("git", ["-C", projectDir, "show", "--stat", "--patch", "--format=medium", commitHash]);
+  const result = await runCommand("git", ["-C", projectDir, "show", "--stat", "--patch", "--format=medium", commitHash, "--"]);
   if (result.code !== 0) {
     throw new Error(result.stderr.trim() || `git show failed for ${commitHash}`);
   }
-  return result.stdout;
+  const MAX = 50 * 1024; // 50 KB — caps memory and Claude context use on large commits
+  return result.stdout.length > MAX
+    ? result.stdout.slice(0, MAX) + "\n\n… (diff truncated)"
+    : result.stdout;
 }
 
 // POST /api/install-hook: copies post-commit.sh into the given repo's .git/hooks/
@@ -202,6 +227,10 @@ app.post("/api/reanalyze-session", express.json(), async (req, res) => {
   };
   if (!projectDir || !commitHash || !commitMessage) {
     res.status(400).json({ error: "projectDir, commitHash and commitMessage required" });
+    return;
+  }
+  if (!/^[0-9a-f]{4,64}$/.test(commitHash)) {
+    res.status(400).json({ error: "commitHash must be a hex SHA" });
     return;
   }
   const safeDir = safeProjectDir(projectDir);
@@ -255,6 +284,10 @@ app.get("/api/diff", async (req, res) => {
     res.status(400).json({ error: "projectDir, commitHash and file required" });
     return;
   }
+  if (!/^[0-9a-f]{4,64}$/.test(commitHash)) {
+    res.status(400).json({ error: "commitHash must be a hex SHA" });
+    return;
+  }
   const safeDir = safeProjectDir(projectDir);
   if (!safeDir) {
     res.status(400).json({ error: "projectDir must be within home directory" });
@@ -306,9 +339,10 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
   res.status(500).json({ error: err?.message ?? "internal server error" });
 });
 
-export function startServer(): void {
-  app.listen(PORT, () => {
-    console.log(`VibeScope queue server at http://localhost:${PORT}`);
+export function startServer(port?: number): void {
+  activePort = port ?? PORT;
+  app.listen(activePort, () => {
+    console.log(`VibeScope queue server at http://localhost:${activePort}`);
   });
 }
 
