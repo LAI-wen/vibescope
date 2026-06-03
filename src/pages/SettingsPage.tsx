@@ -1,10 +1,10 @@
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
 import Icons from "../components/ui/Icons";
 import { useAppStore } from "../store/useAppStore";
 import { QUEUE_SERVER } from "../lib/config";
 import {
   getAllProjects, getAllSessions, getAllFeatures, getAllErrors,
-  putProject, putSession, putFeature, putError,
+  putProject, putSession, putFeature, putError, getProject,
 } from "../lib/db";
 import type { Project, Session, Feature, ErrorItem } from "../types/index";
 
@@ -134,7 +134,7 @@ function CopyButton({ text }: { text: string }) {
 
 const ACCENT_OPTIONS = ["#5e6ad2", "#7c3aed", "#06b6d4", "#22c55e", "#f97316", "#ef4444"];
 
-type Tab = "hooks" | "appearance" | "notifications" | "data";
+type Tab = "hooks" | "appearance" | "notifications" | "data" | "standards";
 
 // ── Hooks Tab ─────────────────────────────────────────────
 function HooksTab() {
@@ -521,6 +521,187 @@ function DataTab() {
         {importState === "error" && (
           <div style={{ marginTop: 8, fontSize: 11, color: "var(--red)" }}>{importMsg}</div>
         )}
+      </div>
+    </div>
+  );
+}
+
+// ── Standards Tab ─────────────────────────────────────────
+function StandardsTab() {
+  const { activeProjectId, setToast } = useAppStore();
+  const [project, setProject] = useState<Project | null>(null);
+  const [promptSummary, setPromptSummary] = useState("");
+  const [fullDoc, setFullDoc] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+
+  useEffect(() => {
+    if (!activeProjectId) return;
+    getProject(activeProjectId).then(p => {
+      if (!p) return;
+      setProject(p);
+      setPromptSummary(p.standards?.promptSummary ?? "");
+      setFullDoc(p.standards?.fullDoc ?? "");
+    });
+  }, [activeProjectId]);
+
+  async function handleSave() {
+    if (!project) return;
+    setSaving(true);
+    try {
+      const updated: Project = {
+        ...project,
+        stackDetected: true,
+        standards: {
+          promptSummary,
+          fullDoc,
+          generatedAt: project.standards?.generatedAt ?? new Date().toISOString(),
+          detectedStack: project.standards?.detectedStack ?? [],
+        },
+      };
+      await putProject(updated);
+      setProject(updated);
+      setToast({ title: "Saved", body: "Standards saved.", sessionId: null });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRegenerate() {
+    if (!project?.repoPath) return;
+    setRegenerating(true);
+    try {
+      const res = await fetch(`${QUEUE_SERVER}/api/generate-standards`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repoPath: project.repoPath }),
+      });
+      const json = await res.json() as { ok?: boolean; promptSummary?: string; fullDoc?: string; detectedStack?: string[]; error?: string };
+      if (!json.ok) {
+        setToast({ title: "Failed", body: json.error ?? "Generation failed", sessionId: null });
+        return;
+      }
+      setPromptSummary(json.promptSummary ?? "");
+      setFullDoc(json.fullDoc ?? "");
+      const updated: Project = {
+        ...project,
+        stackDetected: true,
+        standards: {
+          promptSummary: json.promptSummary ?? "",
+          fullDoc: json.fullDoc ?? "",
+          generatedAt: new Date().toISOString(),
+          detectedStack: json.detectedStack ?? project.standards?.detectedStack ?? [],
+        },
+      };
+      await putProject(updated);
+      setProject(updated);
+      setToast({ title: "Regenerated", body: "Standards updated from Claude.", sessionId: null });
+    } catch {
+      setToast({ title: "Error", body: "Could not reach queue server.", sessionId: null });
+    } finally {
+      setRegenerating(false);
+    }
+  }
+
+  async function handleSyncToClaudeMd() {
+    if (!project?.repoPath) return;
+    setSyncing(true);
+    try {
+      const res = await fetch(`${QUEUE_SERVER}/api/write-claude-md`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repoPath: project.repoPath, promptSummary, fullDoc }),
+      });
+      const json = await res.json() as { ok?: boolean; error?: string };
+      if (json.ok) {
+        setToast({ title: "Synced", body: "Written to CLAUDE.md in your repo.", sessionId: null });
+      } else {
+        setToast({ title: "Sync failed", body: json.error ?? "Write failed", sessionId: null });
+      }
+    } catch {
+      setToast({ title: "Error", body: "Could not reach queue server.", sessionId: null });
+    } finally {
+      setSyncing(false);
+    }
+  }
+
+  if (!activeProjectId) {
+    return <div className="st-section" style={{ color: "var(--text-mute)", fontSize: 13 }}>Select a project first.</div>;
+  }
+
+  if (!project?.standards) {
+    return (
+      <div className="st-section">
+        <div style={{ fontSize: 13, color: "var(--text-mute)", marginBottom: 12 }}>
+          No standards generated yet for this project.
+        </div>
+        {project?.repoPath && (
+          <button className="btn" data-variant="primary" onClick={handleRegenerate} disabled={regenerating}>
+            {regenerating ? "Generating…" : "Generate standards"}
+          </button>
+        )}
+        {!project?.repoPath && (
+          <div style={{ fontSize: 12, color: "var(--text-faint)" }}>
+            Set a repo path for this project first (click the project name in the sidebar).
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="st-section">
+      {project.standards.detectedStack.length > 0 && (
+        <div style={{ marginBottom: 12, fontSize: 12, color: "var(--text-mute)" }}>
+          Detected stack: {project.standards.detectedStack.join(", ")}
+          {" · "}
+          <span style={{ color: "var(--text-faint)" }}>
+            Generated {new Date(project.standards.generatedAt).toLocaleDateString()}
+          </span>
+        </div>
+      )}
+
+      <div className="st-field">
+        <label className="st-field-label">Prompt summary</label>
+        <div className="st-field-hint">Injected into every commit analysis (~500 tokens).</div>
+        <textarea
+          value={promptSummary}
+          onChange={e => setPromptSummary(e.target.value)}
+          style={{
+            marginTop: 6, width: "100%", minHeight: 140, fontSize: 11,
+            fontFamily: "var(--font-mono)", resize: "vertical",
+            background: "var(--surface-2)", border: "1px solid var(--border)",
+            borderRadius: 6, padding: "8px", color: "var(--text)", boxSizing: "border-box",
+          }}
+        />
+      </div>
+
+      <div className="st-field" style={{ marginTop: 12 }}>
+        <label className="st-field-label">Full standards document</label>
+        <div className="st-field-hint">Full markdown for reference and Claude Code.</div>
+        <textarea
+          value={fullDoc}
+          onChange={e => setFullDoc(e.target.value)}
+          style={{
+            marginTop: 6, width: "100%", minHeight: 200, fontSize: 11,
+            fontFamily: "var(--font-mono)", resize: "vertical",
+            background: "var(--surface-2)", border: "1px solid var(--border)",
+            borderRadius: 6, padding: "8px", color: "var(--text)", boxSizing: "border-box",
+          }}
+        />
+      </div>
+
+      <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+        <button className="btn" data-variant="primary" onClick={handleSave} disabled={saving}>
+          {saving ? "Saving…" : "Save changes"}
+        </button>
+        <button className="btn" onClick={handleSyncToClaudeMd} disabled={syncing}>
+          {syncing ? "Syncing…" : "Sync to CLAUDE.md"}
+        </button>
+        <button className="btn" data-variant="ghost" onClick={handleRegenerate} disabled={regenerating}>
+          {regenerating ? "Regenerating…" : "Regenerate"}
+        </button>
       </div>
     </div>
   );
