@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import Icons from "../ui/Icons";
 import { useAppStore } from "../../store/useAppStore";
-import { getAllProjects, putProject, deleteProject } from "../../lib/db";
+import { getAllProjects, putProject, deleteProject, getProject } from "../../lib/db";
 import { nanoid } from "nanoid";
 import type { Project } from "../../types/index";
 import { SetupScreen } from "../ui/SetupScreen";
@@ -27,7 +27,7 @@ export function ProjectSwitcher() {
   const [editUrl, setEditUrl] = useState("");
   const [editUrlError, setEditUrlError] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [setupProject, setSetupProject] = useState<{ name: string; repoPath: string } | null>(null);
+  const [setupProject, setSetupProject] = useState<{ id: string; name: string; repoPath: string } | null>(null);
   const projRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -81,7 +81,7 @@ export function ProjectSwitcher() {
     setNewProjPath("");
     setProjOpen(false);
     if (repoPath) {
-      setSetupProject({ name, repoPath });
+      setSetupProject({ id: project.id, name, repoPath });
     }
   }
 
@@ -121,6 +121,7 @@ export function ProjectSwitcher() {
   }
 
   return (
+    <>
     <div className="sb-proj-wrap" ref={projRef}>
       <button className="sb-proj" onClick={() => setProjOpen((v) => !v)}>
         {currentProject ? (
@@ -313,8 +314,31 @@ export function ProjectSwitcher() {
       <SetupScreen
         projectName={setupProject.name}
         repoPath={setupProject.repoPath}
-        onDone={() => setSetupProject(null)}
+        onDone={async (standards) => {
+          if (standards && setupProject) {
+            const project = await getProject(setupProject.id);
+            if (project) {
+              await putProject({
+                ...project,
+                stackDetected: true,
+                standards: {
+                  promptSummary: standards.promptSummary,
+                  fullDoc: standards.fullDoc,
+                  generatedAt: new Date().toISOString(),
+                  detectedStack: standards.detectedStack,
+                },
+              });
+            }
+          } else if (setupProject) {
+            const project = await getProject(setupProject.id);
+            if (project) {
+              await putProject({ ...project, stackDetected: false });
+            }
+          }
+          setSetupProject(null);
+        }}
       />
     )}
+    </>
   );
 }
