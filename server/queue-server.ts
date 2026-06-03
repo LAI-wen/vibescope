@@ -158,6 +158,78 @@ function parseAnalysis(raw: string): RawAnalysis | null {
   return null;
 }
 
+function parsePackageJsonStackServer(content: string): string[] {
+  const NPM_MAP: Record<string, string> = {
+    react: "React", next: "Next.js", vue: "Vue", svelte: "Svelte",
+    "@sveltejs/kit": "SvelteKit", electron: "Electron", idb: "IndexedDB",
+    express: "Express", fastify: "Fastify", prisma: "Prisma",
+    "drizzle-orm": "Drizzle ORM", "@supabase/supabase-js": "Supabase",
+    "@tanstack/react-query": "TanStack Query",
+  };
+  try {
+    const pkg = JSON.parse(content) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const deps = { ...pkg.dependencies, ...pkg.devDependencies };
+    const stack: string[] = ["Node.js"];
+    if (deps["typescript"]) stack.push("TypeScript");
+    for (const [dep, label] of Object.entries(NPM_MAP)) {
+      if (deps[dep] && !stack.includes(label)) stack.push(label);
+    }
+    return stack;
+  } catch {
+    return ["Node.js"];
+  }
+}
+
+function parseStandardsResponse(raw: string): { promptSummary: string; fullDoc: string } | null {
+  const S_START = "PROMPT_SUMMARY_START";
+  const S_END = "PROMPT_SUMMARY_END";
+  const D_START = "FULL_DOC_START";
+  const D_END = "FULL_DOC_END";
+  const si = raw.indexOf(S_START);
+  const se = raw.indexOf(S_END);
+  const di = raw.indexOf(D_START);
+  const de = raw.indexOf(D_END);
+  if (si === -1 || se === -1 || di === -1 || de === -1) return null;
+  return {
+    promptSummary: raw.slice(si + S_START.length, se).trim(),
+    fullDoc: raw.slice(di + D_START.length, de).trim(),
+  };
+}
+
+function buildStandardsPrompt(stack: string[]): string {
+  return `You are writing a development standards document for a software project.
+
+The project uses: ${stack.join(", ")}
+
+Generate a concise development standards document with TWO sections:
+
+Section 1 — PROMPT_SUMMARY: bullet-point rules only, one per key pattern, max 500 tokens total. Each rule must be specific and actionable (what to do, not what to avoid). Focus on patterns unique to this stack.
+
+Section 2 — FULL_DOC: for each technology, write: common patterns with short code examples, what to avoid, and one official reference link.
+
+Output ONLY in this exact format (no other text, no markdown fences around the whole thing):
+
+PROMPT_SUMMARY_START
+## Project Rules Summary
+- [Technology]: [specific actionable rule]
+- [Technology]: [specific actionable rule]
+PROMPT_SUMMARY_END
+
+FULL_DOC_START
+## [Technology 1] Patterns
+[2-3 paragraphs with inline code, what to avoid, reference link]
+
+## [Technology 2] Patterns
+...
+
+## References
+- [Title](https://official-url)
+FULL_DOC_END`;
+}
+
 function runCommand(command: string, args: string[], input?: string): Promise<{ stdout: string; stderr: string; code: number }> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"] });
@@ -354,6 +426,147 @@ app.delete("/api/queue/:file", (req, res) => {
   }
   if (fs.existsSync(resolved)) fs.unlinkSync(resolved);
   res.json({ ok: true });
+});
+
+// POST /api/detect-stack: reads indicator files from repoPath, returns detected stack labels
+app.post("/api/detect-stack", express.json(), (req, res) => {
+  const repoPath = req.body?.repoPath as string | undefined;
+  if (!repoPath) { res.status(400).json({ error: "repoPath required" }); return; }
+  const safeDir = safeProjectDir(repoPath);
+  if (!safeDir) { res.status(400).json({ error: "repoPath must be within home directory" }); return; }
+
+  const stack: string[] = [];
+
+  const pkgPath = path.join(safeDir, "package.json");
+  if (fs.existsSync(pkgPath)) {
+    try {
+      stack.push(...parsePackageJsonStackServer(fs.readFileSync(pkgPath, "utf-8")));
+    } catch { /* ignore */ }
+  }
+
+  const OTHER: Array<[string, string]> = [
+    ["pyproject.toml", "Python"], ["requirements.txt", "Python"],
+    ["Cargo.toml", "Rust"], ["go.mod", "Go"],
+    ["Gemfile", "Ruby"], ["composer.json", "PHP"],
+  ];
+  for (const [filename, label] of OTHER) {
+    if (fs.existsSync(path.join(safeDir, filename)) && !stack.includes(label)) {
+      stack.push(label);
+    }
+  }
+
+  res.json({ stack });
+});
+
+// POST /api/generate-standards: calls Claude to generate standards doc for the given stack
+app.post("/api/generate-standards", express.json(), async (req, res) => {
+  const { repoPath, stack: providedStack, fromDiff } = req.body as {
+    repoPath?: string;
+    stack?: string[];
+    fromDiff?: boolean;
+  };
+  if (!repoPath) { res.status(400).json({ error: "repoPath required" }); return; }
+  const safeDir = safeProjectDir(repoPath);
+  if (!safeDir) { res.status(400).json({ error: "repoPath must be within home directory" }); return; }
+
+  let stack: string[] = providedStack ?? [];
+  if (stack.length === 0) {
+    const pkgPath = path.join(safeDir, "package.json");
+    if (fs.existsSync(pkgPath)) {
+      stack = parsePackageJsonStackServer(fs.readFileSync(pkgPath, "utf-8"));
+    }
+  }
+  if (stack.length === 0) {
+    res.status(400).json({ error: "could not detect stack — provide stack array" });
+    return;
+  }
+
+  try {
+    const result = await runCommand("claude", ["--print"], buildStandardsPrompt(stack));
+    if (result.code !== 0) {
+      res.status(500).json({ error: result.stderr.trim() || `claude exited ${result.code}` });
+      return;
+    }
+    const parsed = parseStandardsResponse(result.stdout);
+    if (!parsed) {
+      res.status(500).json({ error: "failed to parse standards response from Claude" });
+      return;
+    }
+
+    // If called from the hook (fromDiff), write CLAUDE.md and notify renderer via SSE
+    if (fromDiff) {
+      const SECTION_START = "<!-- VibeScope:standards:start -->";
+      const SECTION_END = "<!-- VibeScope:standards:end -->";
+      const SUMMARY_START = "<!-- VibeScope:prompt-summary:start -->";
+      const SUMMARY_END = "<!-- VibeScope:prompt-summary:end -->";
+      const claudeMdPath = path.join(safeDir, "CLAUDE.md");
+      const existing = fs.existsSync(claudeMdPath) ? fs.readFileSync(claudeMdPath, "utf-8") : "";
+      const section = [SECTION_START, "", SUMMARY_START, parsed.promptSummary, SUMMARY_END, "", parsed.fullDoc, "", SECTION_END].join("\n");
+      const updated = existing.includes(SECTION_START)
+        ? (existing.slice(0, existing.indexOf(SECTION_START)) + section + existing.slice(existing.indexOf(SECTION_END) + SECTION_END.length)).trimEnd() + "\n"
+        : existing.trimEnd() + (existing.length > 0 ? "\n\n" : "") + section + "\n";
+      const tmp = claudeMdPath + ".tmp";
+      try { fs.writeFileSync(tmp, updated); fs.renameSync(tmp, claudeMdPath); } catch { /* non-fatal */ }
+
+      for (const client of sseClients) {
+        client.write(`event: standards-ready\ndata: ${JSON.stringify({ detectedStack: stack })}\n\n`);
+      }
+    }
+
+    res.json({ ok: true, ...parsed, detectedStack: stack });
+  } catch (error) {
+    res.status(500).json({ error: error instanceof Error ? error.message : "generation failed" });
+  }
+});
+
+// POST /api/write-claude-md: injects/replaces VibeScope section in project's CLAUDE.md
+app.post("/api/write-claude-md", express.json(), (req, res) => {
+  const { repoPath, promptSummary, fullDoc } = req.body as {
+    repoPath?: string;
+    promptSummary?: string;
+    fullDoc?: string;
+  };
+  if (!repoPath || !promptSummary || !fullDoc) {
+    res.status(400).json({ error: "repoPath, promptSummary, and fullDoc required" });
+    return;
+  }
+  const safeDir = safeProjectDir(repoPath);
+  if (!safeDir) { res.status(400).json({ error: "repoPath must be within home directory" }); return; }
+
+  const SECTION_START = "<!-- VibeScope:standards:start -->";
+  const SECTION_END = "<!-- VibeScope:standards:end -->";
+  const SUMMARY_START = "<!-- VibeScope:prompt-summary:start -->";
+  const SUMMARY_END = "<!-- VibeScope:prompt-summary:end -->";
+
+  const claudeMdPath = path.join(safeDir, "CLAUDE.md");
+  const existing = fs.existsSync(claudeMdPath) ? fs.readFileSync(claudeMdPath, "utf-8") : "";
+
+  const section = [
+    SECTION_START, "",
+    SUMMARY_START, promptSummary, SUMMARY_END,
+    "", fullDoc, "",
+    SECTION_END,
+  ].join("\n");
+
+  let updated: string;
+  if (existing.includes(SECTION_START)) {
+    const before = existing.slice(0, existing.indexOf(SECTION_START));
+    const endIdx = existing.indexOf(SECTION_END);
+    const after = endIdx !== -1 ? existing.slice(endIdx + SECTION_END.length) : "";
+    updated = (before + section + after).trimEnd() + "\n";
+  } else {
+    updated = existing.trimEnd() + (existing.length > 0 ? "\n\n" : "") + section + "\n";
+  }
+
+  const tmp = claudeMdPath + ".tmp";
+  try {
+    fs.writeFileSync(tmp, updated, "utf-8");
+    fs.renameSync(tmp, claudeMdPath);
+    res.json({ ok: true });
+  } catch (error) {
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    res.status(500).json({ error: error instanceof Error ? error.message : "write failed" });
+  }
 });
 
 // Catch-all: always return JSON so clients never receive an HTML error page
