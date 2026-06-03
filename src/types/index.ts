@@ -3,6 +3,13 @@ export type SessionStatus = "pending" | "analyzing" | "done" | "error";
 export type FeatureStatus = "todo" | "in_progress" | "shipped";
 export type ErrorStatus = "open" | "fixed" | "ignored";
 
+export type ProjectStandards = {
+  promptSummary: string;   // ~500 tokens, injected into hook prompt
+  fullDoc: string;         // full markdown, for Settings UI + Claude Code
+  generatedAt: string;     // ISO date string
+  detectedStack: string[]; // e.g. ["React", "TypeScript", "Electron"]
+};
+
 export type Project = {
   id: string;
   name: string;
@@ -10,6 +17,8 @@ export type Project = {
   repoUrl?: string;
   defaultBranch: string;
   claudeMdPath?: string;
+  stackDetected: boolean;       // false = standards not yet generated
+  standards?: ProjectStandards; // populated after generation
   createdAt: string;
 };
 

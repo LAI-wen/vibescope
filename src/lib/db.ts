@@ -24,7 +24,7 @@ let dbPromise: Promise<IDBPDatabase<VibescopeDB>> | null = null;
 
 function getDb() {
   if (!dbPromise) {
-    dbPromise = openDB<VibescopeDB>("vibescope", 2, {
+    dbPromise = openDB<VibescopeDB>("vibescope", 3, {
       async upgrade(db, oldVersion, _newVersion, transaction) {
         if (oldVersion < 1) {
           db.createObjectStore("projects", { keyPath: "id" });
@@ -39,15 +39,25 @@ function getDb() {
         if (oldVersion < 2) {
           // Strip orphaned feature.tasks field left over from an earlier data model
           const store = transaction.objectStore("features");
-          let cursor = await store.openCursor();
-          while (cursor) {
-            const f = cursor.value as Record<string, unknown>;
-            if ("tasks" in f) {
-              const { tasks: _removed, ...clean } = f;
-              await cursor.update(clean as Feature);
-            }
-            cursor = await cursor.continue();
-          }
+          const all = await store.getAll();
+          await Promise.all(
+            all
+              .filter((f) => "tasks" in (f as Record<string, unknown>))
+              .map((f) => {
+                const { tasks: _removed, ...clean } = f as Record<string, unknown>;
+                return store.put(clean as Feature);
+              })
+          );
+        }
+        if (oldVersion < 3) {
+          // Backfill stackDetected: false for all existing projects
+          const store = transaction.objectStore("projects");
+          const all = await store.getAll();
+          await Promise.all(
+            all
+              .filter((p) => !("stackDetected" in p))
+              .map((p) => store.put({ ...p, stackDetected: false }))
+          );
         }
       },
     }).catch((err) => {
@@ -78,6 +88,10 @@ function notifyChange(store: DbStore) {
 export async function getAllProjects(): Promise<Project[]> {
   const db = await getDb();
   return db.getAll("projects");
+}
+export async function getProject(id: string): Promise<Project | undefined> {
+  const db = await getDb();
+  return db.get("projects", id);
 }
 export async function putProject(project: Project): Promise<void> {
   const db = await getDb();
