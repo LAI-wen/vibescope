@@ -32,21 +32,51 @@ VS_TURNS="\${CLAUDE_TURNS:-}"
 # Cap diff at 12 KB to stay well within env var limits
 DIFF_CAPPED=$(printf '%s' "$DIFF" | head -c 12288)
 
-RAW_ANALYSIS=$(printf 'You are analysing a git commit for a dev-tracking app.\n\nFeature list (JSON array of {id, name}): %s\nCommit message: %s\nDiff:\n%s\n\nTask:\n1. Write a 2-3 sentence summary of what changed and why.\n2. List every changed file with its changeType and riskLevel.\n3. List any risks.\n4. List concrete next steps.\n5. Feature assignment: if the commit clearly belongs to one of the features above, set featureId to that feature'"'"'s id. If it probably belongs to one but you are not fully confident, set featureId to null and featureGuess to that feature'"'"'s name. If no match, both null.\n\nOutput ONLY valid JSON (no markdown fences):\n{"featureId":null,"featureGuess":null,"summary":"string","changedFiles":[{"path":"string","changeType":"created|modified|deleted","riskLevel":"low|medium|high"}],"risks":[{"title":"string","severity":"low|medium|high","reason":"string"}],"nextSteps":[{"text":"string"}]}' \
-  "$FEATURE_LIST" "$COMMIT_MSG" "$DIFF_CAPPED" | claude --print 2>>/tmp/vs-claude-err) || {
-  echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] claude failed for \${COMMIT_HASH}: $(cat /tmp/vs-claude-err 2>/dev/null)" >> ~/.vibescope/hook.log
+_VS_STDERR=$(mktemp /tmp/vs-claude-err.XXXXXX) || exit 0
+trap 'rm -f "$_VS_STDERR"' EXIT
+
+# Read prompt-summary from project's CLAUDE.md if it exists
+STANDARDS_SUMMARY=$(PROJECT_DIR="$PROJECT_DIR" python3 - <<'PY_STANDARDS' 2>/dev/null
+import os
+md_path = os.path.join(os.environ.get('PROJECT_DIR', ''), 'CLAUDE.md')
+try:
+    content = open(md_path).read()
+    s = '<!-- VibeScope:prompt-summary:start -->'
+    e = '<!-- VibeScope:prompt-summary:end -->'
+    si, ei = content.find(s), content.find(e)
+    if si != -1 and ei != -1:
+        print(content[si + len(s):ei].strip())
+except Exception:
+    pass
+PY_STANDARDS
+)
+# Escape % so STANDARDS_SUMMARY is safe to embed in printf format string
+STANDARDS_SUMMARY_SAFE="\${STANDARDS_SUMMARY//%/%%}"
+
+if [ -n "$STANDARDS_SUMMARY" ]; then
+  _VS_STDS_PREFIX="Project standards — follow these rules when giving suggestions:\\n<standards>\\n\${STANDARDS_SUMMARY_SAFE}\\n</standards>\\n\\n"
+else
+  _VS_STDS_PREFIX=""
+fi
+
+# shellcheck disable=SC2059
+RAW_ANALYSIS=$(printf "\${_VS_STDS_PREFIX}"'You are analysing a git commit for a dev-tracking app.\\n\\nFeature list (JSON array of {id, name}): %s\\nCommit message: %s\\nDiff:\\n%s\\n\\nTask:\\n1. Write a 2-3 sentence summary of what changed and why.\\n2. List every changed file with its changeType and riskLevel.\\n3. List any risks.\\n4. List concrete next steps.\\n5. Feature assignment: if the commit clearly belongs to one of the features above, set featureId to that feature'"'"'s id. If it probably belongs to one but you are not fully confident, set featureId to null and featureGuess to that feature'"'"'s name. If no match, both null.\\n\\nOutput ONLY valid JSON (no markdown fences):\\n{"featureId":null,"featureGuess":null,"summary":"string","changedFiles":[{"path":"string","changeType":"created|modified|deleted","riskLevel":"low|medium|high"}],"risks":[{"title":"string","severity":"low|medium|high","reason":"string"}],"nextSteps":[{"text":"string"}]}' \\
+  "$FEATURE_LIST" "$COMMIT_MSG" "$DIFF_CAPPED" | claude --print 2>"$_VS_STDERR") || {
+  _VS_STDERR_CONTENT=$(cat "$_VS_STDERR")
+  echo "[$( date -u +%Y-%m-%dT%H:%M:%SZ)] claude failed for \${COMMIT_HASH}: \${_VS_STDERR_CONTENT}" >> ~/.vibescope/hook.log
   RAW_ANALYSIS=""
 }
 
 # Use Python for all JSON writing — avoids bash heredoc variable expansion bugs
-_VS_HASH="$COMMIT_HASH" \
-_VS_MSG="$COMMIT_MSG" \
-_VS_DIR="$PROJECT_DIR" \
-_VS_BRANCH="$BRANCH" \
-_VS_RAW="$RAW_ANALYSIS" \
-_VS_TOOL="$VS_TOOL" \
-_VS_DURATION="$VS_DURATION" \
-_VS_TURNS="$VS_TURNS" \
+# and the pipe+heredoc stdin conflict when parsing Claude's output.
+_VS_HASH="$COMMIT_HASH" \\
+_VS_MSG="$COMMIT_MSG" \\
+_VS_DIR="$PROJECT_DIR" \\
+_VS_BRANCH="$BRANCH" \\
+_VS_RAW="$RAW_ANALYSIS" \\
+_VS_TOOL="$VS_TOOL" \\
+_VS_DURATION="$VS_DURATION" \\
+_VS_TURNS="$VS_TURNS" \\
 python3 <<'PY' || true
 import os, json, datetime
 
@@ -95,8 +125,8 @@ try:
         base['durationSecs'] = float(duration)
     if turns:
         base['turns'] = int(turns)
-except (ValueError, TypeError):
-    pass
+except (ValueError, TypeError) as e:
+    log_err(f'Failed to parse session metadata (duration={duration!r} turns={turns!r}): {e}')
 
 if not raw:
     write({**base, 'status': 'pending',
@@ -113,7 +143,7 @@ else:
 PY
 
 # Always notify — runs regardless of which branch Python took
-curl -s -X POST ${QUEUE_SERVER}/notify --max-time 2 > /dev/null 2>&1 || true`;
+curl -s -X POST http://localhost:3333/notify --max-time 2 > /dev/null 2>&1 || true`;
 
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
