@@ -99,6 +99,15 @@ export default function App() {
         window.dispatchEvent(new CustomEvent("vs-drain"));
         drainQueue(activeProjectId).catch(() => {});
       });
+      es.addEventListener("standards-ready", (e: MessageEvent) => {
+        const data = JSON.parse(e.data) as { detectedStack: string[] };
+        const stack = data.detectedStack.join(", ");
+        useAppStore.getState().setToast({
+          title: "Project standards generated",
+          body: `Detected ${stack} — open Settings > Standards to review.`,
+          sessionId: null,
+        });
+      });
       es.onerror = () => {
         es?.close();
         reconnectTimer = setTimeout(connect, 5_000);

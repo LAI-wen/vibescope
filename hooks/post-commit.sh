@@ -132,5 +132,24 @@ else:
         write({**base, 'status': 'pending', 'analysisNote': raw[:500]})
 PY
 
+# Flow B: if no VibeScope standards exist yet, check if this commit introduces a tech stack indicator file
+if [ ! -f "$PROJECT_DIR/CLAUDE.md" ] || ! grep -q "VibeScope:standards:start" "$PROJECT_DIR/CLAUDE.md" 2>/dev/null; then
+  _VS_STACK_FOUND=0
+  for _indicator in "package.json" "pyproject.toml" "requirements.txt" "Cargo.toml" "go.mod" "Gemfile" "composer.json"; do
+    if printf '%s' "$DIFF" | grep -q "+++ b/${_indicator}$"; then
+      _VS_STACK_FOUND=1
+      break
+    fi
+  done
+  if [ "$_VS_STACK_FOUND" -eq 1 ]; then
+    # Fire-and-forget in background — non-blocking, fromDiff=true triggers CLAUDE.md write + SSE notify
+    curl -s -X POST http://localhost:3333/api/generate-standards \
+      --max-time 120 \
+      -H "Content-Type: application/json" \
+      -d "{\"repoPath\":\"${PROJECT_DIR}\",\"fromDiff\":true}" \
+      > /dev/null 2>&1 &
+  fi
+fi
+
 # Always notify — runs regardless of which branch Python took
 curl -s -X POST http://localhost:3333/notify --max-time 2 > /dev/null 2>&1 || true
