@@ -94,9 +94,14 @@ app.get("/api/queue", (_req, res) => {
 });
 
 const PROJECTS_DIR = path.join(os.homedir(), ".vibescope", "projects");
-// Resolve hook source relative to this file's directory (works in tsx, Electron CJS, and ESM)
+// Resolve hook source: tsx runs from server/ so ../hooks works; electron-vite compiles to
+// out/main/ so we need ../../hooks. Try both and pick the one that exists.
 const _dir = typeof __dirname !== "undefined" ? __dirname : new URL(".", import.meta.url).pathname;
-const HOOK_SRC = path.resolve(_dir, "../hooks/post-commit.sh");
+const _hookCandidates = [
+  path.resolve(_dir, "../hooks/post-commit.sh"),   // tsx: server/ → ../hooks/
+  path.resolve(_dir, "../../hooks/post-commit.sh"), // electron-vite: out/main/ → ../../hooks/
+];
+const HOOK_SRC = _hookCandidates.find((p) => fs.existsSync(p)) ?? _hookCandidates[0];
 
 type RawAnalysis = {
   featureId: string | null;
