@@ -220,7 +220,7 @@ export function ErrorRadarPage() {
                 key={k}
                 className="er-tab"
                 data-active={String(tab === k)}
-                onClick={() => setTab(k)}
+                onClick={() => { setTab(k); setSelectedId(null); }}
               >
                 {label} <span className="num">{n}</span>
               </button>

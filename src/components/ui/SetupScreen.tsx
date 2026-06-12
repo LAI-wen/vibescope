@@ -12,6 +12,13 @@ type StepState = "pending" | "running" | "done" | "error";
 
 type StandardsState = "idle" | "detecting" | "generating" | "review" | "done" | "skipped" | "error";
 
+function StepIcon({ state }: { state: StepState }) {
+  if (state === "done") return <Icons.Check size={11} sw={3} />;
+  if (state === "running") return <span className="setup-spinner" />;
+  if (state === "error") return <span style={{ color: "var(--red)", fontWeight: 700 }}>✕</span>;
+  return <span style={{ color: "var(--text-faint)" }}>○</span>;
+}
+
 export function SetupScreen({ projectName, repoPath, onDone }: Props) {
   const [hookState, setHookState] = useState<StepState>("running");
   const [hookError, setHookError] = useState("");
@@ -112,13 +119,6 @@ export function SetupScreen({ projectName, repoPath, onDone }: Props) {
     } catch { /* non-fatal */ }
     setStandardsState("done");
     onDone({ promptSummary, fullDoc, detectedStack });
-  }
-
-  function StepIcon({ state }: { state: StepState }) {
-    if (state === "done") return <Icons.Check size={11} sw={3} />;
-    if (state === "running") return <span className="setup-spinner" />;
-    if (state === "error") return <span style={{ color: "var(--red)", fontWeight: 700 }}>✕</span>;
-    return <span style={{ color: "var(--text-faint)" }}>○</span>;
   }
 
   return (

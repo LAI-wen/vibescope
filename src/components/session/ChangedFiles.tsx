@@ -54,7 +54,7 @@ export function ChangedFiles({
         const isExpanded = expandedFile === f.path;
         const diffState = diffCache[f.path];
         return (
-          <div key={i}>
+          <div key={f.path}>
             <div
               className="cf-row"
               data-expandable={String(canExpand)}

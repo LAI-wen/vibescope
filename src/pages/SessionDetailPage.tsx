@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useDbWatch } from "../hooks/useDbWatch";
 import Icons, { StatusIcon } from "../components/ui/Icons";
 import { buildHeatmap } from "../lib/heatmap";
@@ -109,11 +109,15 @@ export function SessionDetailPage() {
     });
   });
 
+  const viewedAttemptedRef = useRef(false);
+  useEffect(() => { viewedAttemptedRef.current = false; }, [session?.id]);
   useEffect(() => {
     if (!session || session.status === "analyzing" || session.viewedAt) return;
+    if (viewedAttemptedRef.current) return;
+    viewedAttemptedRef.current = true;
     const viewed = { ...session, viewedAt: new Date().toISOString() };
     setSession(viewed);
-    putSession(viewed);
+    putSession(viewed).catch(() => setSession(session));
   }, [session?.id, session?.status, session?.viewedAt]);
 
   if (!selectedSessionId) {

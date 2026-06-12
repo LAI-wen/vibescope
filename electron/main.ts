@@ -55,6 +55,7 @@ function createWindow(): BrowserWindow {
     webPreferences: {
       preload: path.join(__dirname, "../preload/index.js"),
       contextIsolation: true,
+      nodeIntegration: false,
     },
     show: false,
   });

@@ -1,11 +1,16 @@
 node_modules
 dist
+out
+release
+coverage
 .env
 .env.local
 .DS_Store
 *.log
+*.zip
 vibescope-ui-redesign.png
 vibescope-main.png
 .playwright-mcp/
 public/01/
 01/
+docs/superpowers/

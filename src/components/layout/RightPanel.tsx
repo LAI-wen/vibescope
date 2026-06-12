@@ -132,7 +132,7 @@ function NextStepsPanel({ session }: { session: Session }) {
                      setDoneMap(prev => {
                        putSession({
                          ...latest,
-                         nextSteps: latest.nextSteps.map(ns => ({ ...ns, done: prev[ns.id] ?? ns.done })),
+                         nextSteps: (latest.nextSteps ?? []).map(ns => ({ ...ns, done: prev[ns.id] ?? ns.done })),
                        }).catch(() => {
                          setToast({ title: "Save failed", body: "Could not save step — try again.", sessionId: null });
                        });

@@ -3,7 +3,10 @@ import type { DbStore } from "../lib/db";
 
 export function useDbWatch(stores: DbStore[], callback: () => void) {
   const callbackRef = useRef(callback);
-  callbackRef.current = callback;
+
+  useEffect(() => {
+    callbackRef.current = callback;
+  }, [callback]);
 
   useEffect(() => {
     const storeSet = new Set(stores);

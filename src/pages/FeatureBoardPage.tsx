@@ -83,43 +83,31 @@ export function FeatureBoardPage() {
     if (!drag || !dropTarget) return;
     e.preventDefault();
 
-    setFeatures((prev) => {
-      // Build per-column lists
-      const colMap: Record<FeatureStatus, Feature[]> = {
-        todo: prev.filter((f) => f.status === "todo"),
-        in_progress: prev.filter((f) => f.status === "in_progress"),
-        shipped: prev.filter((f) => f.status === "shipped"),
-      };
-
-      const srcList = colMap[drag.from];
-      const srcIdx = srcList.findIndex((f) => f.id === drag.id);
-      if (srcIdx === -1) return prev;
-      const [moved] = srcList.splice(srcIdx, 1);
-
-      const dstList = drag.from === dropTarget.col ? srcList : colMap[dropTarget.col];
-      let insertAt = dropTarget.beforeIndex;
-      if (drag.from === dropTarget.col && srcIdx < dropTarget.beforeIndex) {
-        insertAt = dropTarget.beforeIndex - 1;
-      }
-      const { shippedAt: _prevShippedAt, ...movedRest } = moved;
-      const updatedFeature: Feature = {
-        ...movedRest,
-        status: dropTarget.col,
-        ...(dropTarget.col === "shipped"
-          ? { shippedAt: _prevShippedAt ?? new Date().toISOString() }
-          : {}),
-      };
-      dstList.splice(insertAt, 0, updatedFeature);
-
-      putFeature(updatedFeature).catch(() => {
-        setToast({ title: "Save failed", body: "Column change wasn't saved — reload to resync.", sessionId: null });
-      });
-
-      return [
-        ...colMap.todo,
-        ...colMap.in_progress,
-        ...colMap.shipped,
-      ];
+    // Compute the updated state outside the updater to avoid side effects being called twice in StrictMode
+    const colMap: Record<FeatureStatus, Feature[]> = {
+      todo: features.filter((f) => f.status === "todo"),
+      in_progress: features.filter((f) => f.status === "in_progress"),
+      shipped: features.filter((f) => f.status === "shipped"),
+    };
+    const srcList = colMap[drag.from];
+    const srcIdx = srcList.findIndex((f) => f.id === drag.id);
+    if (srcIdx === -1) { setDrag(null); setDropTarget(null); return; }
+    const [moved] = srcList.splice(srcIdx, 1);
+    const dstList = drag.from === dropTarget.col ? srcList : colMap[dropTarget.col];
+    let insertAt = dropTarget.beforeIndex;
+    if (drag.from === dropTarget.col && srcIdx < dropTarget.beforeIndex) insertAt = dropTarget.beforeIndex - 1;
+    const { shippedAt: _prevShippedAt, ...movedRest } = moved;
+    const updatedFeature: Feature = {
+      ...movedRest,
+      status: dropTarget.col,
+      ...(dropTarget.col === "shipped"
+        ? { shippedAt: _prevShippedAt ?? new Date().toISOString() }
+        : {}),
+    };
+    dstList.splice(insertAt, 0, updatedFeature);
+    setFeatures([...colMap.todo, ...colMap.in_progress, ...colMap.shipped]);
+    putFeature(updatedFeature).catch(() => {
+      setToast({ title: "Save failed", body: "Column change wasn't saved — reload to resync.", sessionId: null });
     });
 
     setDrag(null);

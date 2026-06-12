@@ -229,9 +229,9 @@ export function LeftSidebar() {
               . VibeScope picks it up automatically.
             </div>
           </div>
-        ) : filtered.length === 0 && query ? (
+        ) : filtered.length === 0 ? (
           <div className="sb-empty">
-            <span>No matches</span>
+            <span>{query ? "No matches" : "No sessions on this branch"}</span>
           </div>
         ) : (
           sorted.map((s) => {

@@ -1,5 +1,8 @@
 export function timeAgo(isoString: string): string {
-  const diff = Date.now() - new Date(isoString).getTime();
+  const date = new Date(isoString);
+  if (isNaN(date.getTime())) return "unknown";
+  const diff = Date.now() - date.getTime();
+  if (diff < 0) return "just now";
   const mins = Math.floor(diff / 60_000);
   if (mins < 1) return "now";
   if (mins < 60) return `${mins}m ago`;
